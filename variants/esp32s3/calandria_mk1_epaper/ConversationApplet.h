@@ -459,11 +459,16 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
         return parse(fmt("Canal %u: ", (unsigned)c.id) + channels.getName(c.id));
     }
 
+    // The store stamps messages with LOCAL time (getValidTime(..., true), as InkHUD's own applets
+    // expect), not UTC: compare against local "now", and never run them through localtime again.
     static uint32_t ageOf(const StoredMessage &m)
     {
         if (m.isBootRelative)
             return millis() / 1000 >= m.timestamp ? millis() / 1000 - m.timestamp : 0;
-        return secondsSince(m.timestamp);
+        const uint32_t now = getValidTime(RTCQuality::RTCQualityDevice, true);
+        if (!now || !m.timestamp || m.timestamp > now + 60)
+            return UINT32_MAX;
+        return m.timestamp > now ? 0 : now - m.timestamp;
     }
 
     // "14:05" today-ish, otherwise "hace 2 d"
@@ -473,10 +478,8 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
         if (s == UINT32_MAX)
             return "";
         if (!m.isBootRelative && s < 18 * 3600UL) {
-            time_t t = m.timestamp;
-            struct tm lt;
-            localtime_r(&t, &lt);
-            return fmt("%02d:%02d", lt.tm_hour, lt.tm_min);
+            const uint32_t hms = m.timestamp % 86400UL; // already local
+            return fmt("%02u:%02u", (unsigned)(hms / 3600), (unsigned)(hms % 3600 / 60));
         }
         return "hace " + ago(s);
     }
