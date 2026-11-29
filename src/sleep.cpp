@@ -356,12 +356,19 @@ void doDeepSleep(uint32_t msecToWake, bool skipPreflight = false, bool skipSaveN
     // Boards whose battery power is held on by a firmware latch (Waveshare ESP32-S3-ePaper-1.54):
     // "sleep forever" is an explicit shutdown, so release the latch for a real power-off on battery.
     // On USB the board stays powered and falls through to deep sleep. Timed deep sleep keeps the latch.
-    if (msecToWake == portMAX_DELAY) {
+    // An empty battery too: its sleep is timed (sds_secs, ~24 days by default), and keeping the latch
+    // there leaves the board asleep on a dead cell, deaf to the charger and to PWR until the battery
+    // is pulled. Off for real instead: plugging in powers it up again. Still alive after the release
+    // means external power (a charger, not a host): sleep a while and look at the battery again.
+    const bool emptyBattery = power && power->isLowBattery();
+    if (msecToWake == portMAX_DELAY || emptyBattery) {
         LOG_INFO("Release battery power latch");
         console->flush();
         gpio_hold_dis((gpio_num_t)BAT_CONTROL_PIN);
         digitalWrite(BAT_CONTROL_PIN, LOW);
         delay(200);
+        if (emptyBattery && msecToWake != portMAX_DELAY)
+            msecToWake = 10 * 60 * 1000UL;
     }
 #endif
 
