@@ -58,6 +58,10 @@
 #define BATTERY_PIN 4
 #define ADC_CHANNEL ADC_CHANNEL_3
 #define ADC_MULTIPLIER 2.0
+// The stock curve calls 4.19 V full, a voltage a cell only shows while the charger holds it there.
+// Once the ETA6098 ends the charge, a full cell rests near 4.15 V and reads a little lower under the
+// board's own load: stuck at 97 %. Full here is 4.14 V; the rest of the curve is the stock one.
+#define OCV_ARRAY 4140, 4050, 3990, 3890, 3800, 3720, 3630, 3530, 3420, 3300, 3100
 // No VBUS sense pin (the ETA6098 STAT only drives the LED). Without this, "USB / charging" is
 // guessed as battery > 4.20 V, which a full, calibrated cell (target 4.19 V) crosses on noise:
 // "charging" forever, on battery too. Ask the native USB port instead (sees a USB host: a PC or
