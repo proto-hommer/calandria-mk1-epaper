@@ -21,6 +21,14 @@ Opened from Inicio > RUMBO:
 BOOT short or encoder long closes the compass; from PICK / LIST they reach InkHudNavigator, which goes
 back to the RUMBO card.
 
+Opened from a message (ConversationApplet, "Ir a la ubicación"), with goTo():
+  TARGET  : the same compass, to a point written in the message. LOCAL: nothing is sent. Without our
+            own position it still shows the point, and "Sin tu posición" instead of the distance.
+            Click opens the options; BOOT goes back to the conversation (NavReturn).
+  OPTIONS : "Guardar como waypoint" (into the node's waypoint list, nothing sent), "Compartir con el
+            grupo" (a WAYPOINT_APP broadcast on channel 0, the main group, like CalandriApp does; also
+            kept here) and "Volver a la brújula". BOOT goes back to the compass.
+
 */
 
 #include "graphics/niche/InkHUD/Applets/User/Waypoints/WaypointListApplet.h"
@@ -28,13 +36,17 @@ back to the RUMBO card.
 #include "CalandriaUI.h"
 
 #include "GeoCoord.h"
+#include "MeshService.h"
 #include "NodeDB.h"
 #include "RTC.h"
+#include "Router.h"
 #include "WaypointStore.h"
+#include "mesh/mesh-pb-constants.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,6 +66,21 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
         setLevel(topLevel());
     }
 
+    // A point from a message: its compass, until BOOT. Nothing is sent unless "Compartir" is chosen.
+    void goTo(double lat, double lon, const std::string &name)
+    {
+        target = meshtastic_Waypoint_init_zero;
+        target.has_latitude_i = target.has_longitude_i = true;
+        target.latitude_i = (int32_t)lround(lat * 1e7);
+        target.longitude_i = (int32_t)lround(lon * 1e7);
+        fitName(target.name, sizeof(target.name), name);
+        target.icon = 0x1F4CD; // the pin, CalandriApp's default
+        stored = shared = false;
+        option = 0;
+        notice.clear();
+        setLevel(TARGET);
+    }
+
     void onActivate() override
     {
         WaypointListApplet::onActivate();
@@ -64,6 +91,14 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
 
     void onRender(bool full) override
     {
+        if (level == TARGET) {
+            renderCompass(target, true);
+            return;
+        }
+        if (level == OPTIONS) {
+            renderOptions();
+            return;
+        }
         if (level == LIST) {
             WaypointListApplet::onRender(full);
             return;
@@ -82,6 +117,17 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
 
     void onButtonShortPress() override
     {
+        if (level == TARGET) {
+            option = 0;
+            notice.clear();
+            setLevel(OPTIONS);
+            requestUpdate(EInk::UpdateTypes::FULL);
+            return;
+        }
+        if (level == OPTIONS) {
+            runOption();
+            return;
+        }
         if (waypointStore.getWaypoints().empty())
             return;
         if (level == LIST) {
@@ -102,6 +148,11 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
 
     void onNavUp() override
     {
+        if (level == OPTIONS && option > 0) {
+            option--;
+            notice.clear();
+            requestUpdate(EInk::UpdateTypes::FAST);
+        }
         if (level == PICK && cursor > 0) {
             cursor--;
             requestUpdate(EInk::UpdateTypes::FAST);
@@ -110,6 +161,11 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
 
     void onNavDown() override
     {
+        if (level == OPTIONS && option + 1 < OPTION_COUNT) {
+            option++;
+            notice.clear();
+            requestUpdate(EInk::UpdateTypes::FAST);
+        }
         if (level == PICK && cursor + 1 < waypointStore.getWaypoints().size()) {
             cursor++;
             requestUpdate(EInk::UpdateTypes::FAST);
@@ -118,30 +174,150 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
 
   private:
 
-    enum Level { LIST, PICK, COMPASS };
+    enum Level { LIST, PICK, COMPASS, TARGET, OPTIONS };
     Level level = LIST;
+    enum Option : uint8_t { SAVE, SHARE, BACK, OPTION_COUNT };
+    meshtastic_Waypoint target = meshtastic_Waypoint_init_zero; // the point from a message
+    bool stored = false, shared = false;                      // already in our list / sent to the group
+    uint8_t option = 0;
+    std::string notice;
     uint16_t cursor = 0;
     uint16_t scroll = 0;
     std::vector<uint16_t> order; // indexes into the store, nearest first
 
     Level topLevel() { return waypointStore.getWaypoints().empty() ? LIST : PICK; }
 
-    // Short press is always ours (enter / select / re-measure), nav while picking. Long press and
-    // EXIT only on the compass: from PICK / LIST they belong to InkHudNavigator (back to RUMBO).
+    // Short press is always ours (enter / select / re-measure / options), nav while picking. Long press
+    // and EXIT only on the compass and the options: from PICK / LIST / TARGET they belong to
+    // InkHudNavigator (back to RUMBO, or to the conversation the point came from).
     void setLevel(Level l)
     {
         level = l;
         setInputsSubscribed(BUTTON_SHORT, true);
-        setInputsSubscribed(BUTTON_LONG | EXIT_SHORT, l == COMPASS);
-        setInputsSubscribed(NAV_UP | NAV_DOWN, l == PICK);
+        setInputsSubscribed(BUTTON_LONG | EXIT_SHORT, l == COMPASS || l == OPTIONS);
+        setInputsSubscribed(NAV_UP | NAV_DOWN, l == PICK || l == OPTIONS);
     }
 
     void back()
     {
+        if (level == OPTIONS) {
+            setLevel(TARGET);
+            requestUpdate(EInk::UpdateTypes::FULL);
+            return;
+        }
         if (level != COMPASS)
             return;
         setLevel(PICK);
         requestUpdate(EInk::UpdateTypes::FAST);
+    }
+
+    // ---------- The point from a message ----------
+
+    // At most size-1 bytes, never cutting a UTF-8 character in half (nanopb counts bytes)
+    static void fitName(char *out, size_t size, const std::string &name)
+    {
+        size_t n = std::min(name.size(), size - 1);
+        while (n > 0 && n < name.size() && ((uint8_t)name[n] & 0xC0) == 0x80)
+            n--;
+        memcpy(out, name.data(), n);
+        out[n] = 0;
+    }
+
+    // A waypoint packet carrying `target`, as the mesh would deliver it
+    bool encodeTarget(meshtastic_MeshPacket &p)
+    {
+        if (!target.id)
+            target.id = generatePacketId();
+        target.locked_to = nodeDB->getNodeNum(); // ours: only we may move or delete it (as in CalandriApp)
+        p.to = NODENUM_BROADCAST;
+        p.channel = 0; // the main group
+        p.which_payload_variant = meshtastic_MeshPacket_decoded_tag;
+        p.decoded.portnum = meshtastic_PortNum_WAYPOINT_APP;
+        p.decoded.payload.size =
+            pb_encode_to_bytes(p.decoded.payload.bytes, sizeof(p.decoded.payload.bytes), &meshtastic_Waypoint_msg, &target);
+        return p.decoded.payload.size > 0;
+    }
+
+    // Into our own waypoint list (WaypointStore, kept in flash), the way a received one goes
+    bool storeTarget()
+    {
+        meshtastic_MeshPacket p = meshtastic_MeshPacket_init_zero;
+        if (!encodeTarget(p))
+            return false;
+        p.from = nodeDB->getNodeNum();
+        p.rx_time = getValidTime(RTCQuality::RTCQualityDevice);
+        p.has_rx_time = p.rx_time != 0;
+        if (!waypointStore.addFromPacket(p, true))
+            return false;
+        stored = true;
+        order.clear(); // the list changed: sort again
+        return true;
+    }
+
+    void runOption()
+    {
+        switch (option) {
+        case SAVE:
+            if (stored)
+                notice = "Ya está en tus waypoints";
+            else
+                notice = storeTarget() ? "Guardado en tus waypoints" : "No se pudo guardar";
+            break;
+        case SHARE: {
+            meshtastic_MeshPacket *p = router->allocForSending();
+            if (!p || !encodeTarget(*p)) {
+                if (p)
+                    packetPool.release(p);
+                notice = "No se pudo mandar";
+                break;
+            }
+            LOG_INFO("Waypoints: sharing 0x%08x \"%s\" on channel 0", (unsigned)target.id, target.name);
+            service->sendToMesh(p, RX_SRC_LOCAL, true); // to the mesh, copy to the phone
+            if (!stored)
+                storeTarget(); // what we share is ours too
+            shared = true;
+            notice = "Compartido con el grupo";
+            break;
+        }
+        default:
+            setLevel(TARGET);
+            requestUpdate(EInk::UpdateTypes::FULL);
+            return;
+        }
+        requestUpdate(EInk::UpdateTypes::FAST);
+    }
+
+    static std::string coordsText(const meshtastic_Waypoint &w)
+    {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%.5f, %.5f", w.latitude_i * 1e-7, w.longitude_i * 1e-7);
+        return buf;
+    }
+
+    void renderOptions()
+    {
+        drawBar(nameOf(target), "", true);
+        setFont(fontSmall);
+        int16_t y = barHeight() + 3;
+        printAt(width() / 2, y, coordsText(target), CENTER, TOP);
+        y += fontSmall.lineHeight() + 4;
+        static const char *labels[OPTION_COUNT] = {"Guardar como waypoint", "Compartir con el grupo", "Volver a la brújula"};
+        const uint16_t rowH = fontSmall.lineHeight() + 8;
+        for (uint8_t i = 0; i < OPTION_COUNT; i++) {
+            const int16_t ry = y + i * rowH;
+            const uint16_t fg = beginRow(ry, rowH, i == option);
+            printAt(6, ry + rowH / 2, parse(labels[i]), LEFT, MIDDLE);
+            if ((i == SAVE && stored) || (i == SHARE && shared))
+                drawCheck(width() - 14, ry + rowH / 2, fg);
+            setTextColor(BLACK);
+        }
+        y += OPTION_COUNT * rowH + 6;
+        if (!notice.empty())
+            printAt(width() / 2, y, parse(notice), CENTER, TOP);
+        else if (option == SHARE)
+            printWrapped(4, y, width() - 8, parse("Lo manda como waypoint por el canal del grupo"));
+        else if (option == SAVE)
+            printWrapped(4, y, width() - 8, parse("Solo en este MK1: no manda nada"));
     }
 
     // Distance from us, or -1 if either position is unknown
@@ -232,7 +408,7 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
         drawScrollHints(scroll > 0, scroll + rows < wps.size());
     }
 
-    void renderCompass(const meshtastic_Waypoint &w)
+    void renderCompass(const meshtastic_Waypoint &w, bool isTarget = false)
     {
         setFont(fontSmall);
         drawBar(nameOf(w), "", true);
@@ -254,6 +430,15 @@ class WaypointCompassApplet : public CalandriaUI<WaypointListApplet>
         const bool haveOwn = ownPosition(own);
         const int16_t lineY = top + areaH + 2;
 
+        if (isTarget && !haveOwn) { // the point anyway: where it is, and why there is no arrow
+            setFont(fontMedium);
+            printAt(cx, lineY, parse("Sin tu posición"), CENTER, TOP);
+            setFont(fontSmall);
+            printAt(cx, lineY + fontMedium.lineHeight() + 2, coordsText(w), CENTER, TOP);
+            printAt(cx, lineY + fontMedium.lineHeight() + fontSmall.lineHeight() + 4, parse("clic: guardar o compartir"),
+                    CENTER, TOP);
+            return;
+        }
         if (!haveWp || !haveOwn) {
             setFont(fontMedium);
             printAt(cx, lineY, parse(haveWp ? "Sin posición" : "Sin coordenadas"), CENTER, TOP);

@@ -16,6 +16,9 @@ MENSAJES: the card itself is the list of conversations; a conversation is the th
            delivery). Turning moves the selection, click answers it.
   REPLY  : the quoted message on top, the node's canned messages, and "Escribir con el teclado"
            (MenuApplet::composeTo, free text only). A canned message is sent right away.
+           A message with coordinates in it (CalandriaCoords: the formats CalandriApp and Calandria Base
+           read) shows a pin in THREAD, and REPLY starts with "Ir a la ubicación" (one row per pair when
+           there are several): the waypoint compass, pointing there (local: nothing is sent).
 BOOT goes back one level (REPLY -> THREAD -> LIST); from LIST, InkHudNavigator goes back to Inicio.
 
 Messages come from the global MessageStore. Gaps of the stock InkHUD are filled here, as a MeshModule:
@@ -36,10 +39,13 @@ conversation is opened, not when a message pops up on its own.
 
 */
 
+#include "CalandriaCoords.h"
 #include "CalandriaUI.h"
 
 #include "AppletNames.h"
 #include "MenuAppletInclude.h"
+#include "NavReturn.h"
+#include "WaypointCompassApplet.h"
 #include "graphics/niche/Utils/CannedMessageStore.h"
 
 #include "MeshModule.h"
@@ -151,6 +157,7 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
             requestUpdate(EInk::UpdateTypes::FULL);
         } else if (level == THREAD) {
             buildThread(); // an empty conversation can still be written to (no quote then)
+            findPlaces();
             replyCursor = 0;
             notice.clear();
             setLevel(REPLY);
@@ -228,6 +235,7 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
     uint16_t replyCursor = 0, replyTop = 0; // REPLY
     std::string notice;
     std::vector<Sent> sent;
+    std::vector<CalandriaCoords::Hit> places; // coordinates in the message being answered
     uint16_t openedUnread = 0; // unread when the conversation was opened (some may be gone from the store)
 
     void setLevel(Level l)
@@ -543,7 +551,63 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
         CannedMessageStore *cm = CannedMessageStore::getInstance();
         return cm ? cm->size() : 0;
     }
-    size_t replyCount() { return cannedCount() + 1; } // + "Escribir con el teclado"
+    size_t replyCount() { return places.size() + cannedCount() + 1; } // + "Escribir con el teclado"
+
+    // ---------- Places ----------
+    static std::vector<CalandriaCoords::Hit> placesIn(const StoredMessage &m)
+    {
+        return CalandriaCoords::find(MessageStore::getText(m)); // the raw UTF-8, before font mapping
+    }
+
+    void findPlaces()
+    {
+        places.clear();
+        if (!thread.empty() && msgCursor < thread.size())
+            places = placesIn(*thread[msgCursor]);
+    }
+
+    // "Punto de MMA": the sender's short name, as written (the waypoint name travels as UTF-8)
+    static std::string placeName(NodeNum from)
+    {
+        const char *shortName = nullptr;
+        if (from == nodeDB->getNodeNum())
+            shortName = owner.short_name;
+        else if (const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(from))
+            if (nodeInfoLiteHasUser(n))
+                shortName = n->short_name;
+        if (shortName && shortName[0])
+            return std::string("Punto de ") + shortName;
+        char buf[20];
+        snprintf(buf, sizeof(buf), "Punto de %04x", (unsigned)(from & 0xFFFF));
+        return buf;
+    }
+
+    // The waypoint compass, pointing at one of the places; BOOT there comes back here
+    void goToPlace(const CalandriaCoords::Hit &h, NodeNum from)
+    {
+        uint8_t index = 0;
+        WaypointCompassApplet *wp = nullptr;
+        for (uint8_t i = 0; i < inkhud->userApplets.size(); i++) {
+            Applet *a = inkhud->userApplets[i];
+            if (a && a->name && !strcmp(a->name, AppletNames::WAYPOINTS)) {
+                wp = static_cast<WaypointCompassApplet *>(a);
+                index = i;
+            }
+        }
+        if (!wp) {
+            notice = "Sin la brújula de waypoints";
+            requestUpdate(EInk::UpdateTypes::FAST);
+            return;
+        }
+        if (!wp->isActive()) {
+            settings->userApplets.active[index] = true;
+            wp->activate();
+        }
+        wp->goTo(h.lat, h.lon, placeName(from));
+        LOG_INFO("Mensajes: go to %.6f, %.6f", h.lat, h.lon);
+        NavReturn::set(wp, this);
+        inkhud->showApplet(index);
+    }
 
     void replyTarget(NodeNum *dest, uint8_t *channel)
     {
@@ -561,11 +625,18 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
     void chooseReply()
     {
         buildThread(); // fresh pointers: the store may have dropped old messages since the last render
+        findPlaces();
+        if (replyCursor < places.size()) {
+            if (msgCursor < thread.size())
+                goToPlace(places[replyCursor], thread[msgCursor]->sender);
+            return;
+        }
+        const uint16_t canned = replyCursor - places.size();
         NodeNum dest;
         uint8_t channel;
         replyTarget(&dest, &channel);
-        if (replyCursor < cannedCount()) {
-            sendText(dest, channel, CannedMessageStore::getInstance()->at(replyCursor).c_str());
+        if (canned < cannedCount()) {
+            sendText(dest, channel, CannedMessageStore::getInstance()->at(canned).c_str());
             setLevel(THREAD);
             msgCursor = UINT16_MAX; // jump to the newest (ours) once it is stored
             requestUpdate(EInk::UpdateTypes::FULL);
@@ -737,6 +808,8 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
                     head += " · " + hops;
                 printAt(x, y + 2, parse(head));
             }
+            if (!placesIn(m).empty()) // it carries a place: "Ir a la ubicación" in its menu
+                drawPin(width() - 8, y + 1 + fontSmall.lineHeight(), fg);
             // underline the header, dotted
             for (int16_t dx = 4; dx < width() - 4; dx += 2)
                 drawPixel(dx, y + 2 + fontSmall.lineHeight(), fg);
@@ -751,6 +824,7 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
     void renderReply()
     {
         buildThread();
+        findPlaces();
         drawBar("Responder", convName(open), true);
         int16_t y = barHeight() + 3;
         setFont(fontSmall);
@@ -782,12 +856,22 @@ class ConversationApplet : public CalandriaUI<Applet>, public MeshModule
             const uint16_t i = replyTop + r;
             const int16_t ry = y + r * rowH;
             const uint16_t fg = beginRow(ry, rowH, i == replyCursor);
-            const bool keyboard = i == cannedCount();
-            const std::string label = keyboard ? parse("Escribir con el teclado") : parse(CannedMessageStore::getInstance()->at(i));
+            const bool place = i < places.size();
+            const bool keyboard = i == places.size() + cannedCount();
+            std::string label;
+            if (place)
+                label = places.size() == 1 ? parse("Ir a la ubicación")
+                                           : fmt("Ir a %.4f, %.4f", places[i].lat, places[i].lon);
+            else if (keyboard)
+                label = parse("Escribir con el teclado");
+            else
+                label = parse(CannedMessageStore::getInstance()->at(i - places.size()));
             setCrop(0, ry, width() - 14, rowH);
-            printAt(6, ry + rowH / 2, label, LEFT, MIDDLE);
+            printAt(place ? 16 : 6, ry + rowH / 2, label, LEFT, MIDDLE);
             resetCrop();
-            if (keyboard)
+            if (place)
+                drawPin(8, ry + rowH / 2 + 5, fg);
+            if (keyboard || place)
                 drawChevron(width() - 9, ry + rowH / 2, fg);
             setTextColor(BLACK);
         }

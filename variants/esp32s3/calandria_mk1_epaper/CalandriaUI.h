@@ -118,6 +118,15 @@ template <class Base> class CalandriaUI : public Base
         }
     }
 
+    // A map pin, its tip at (cx, tipY): a message carries a place
+    void drawPin(int16_t cx, int16_t tipY, uint16_t color)
+    {
+        const uint16_t hole = color == BLACK ? WHITE : BLACK;
+        this->fillCircle(cx, tipY - 7, 4, color);
+        this->fillTriangle(cx - 3, tipY - 5, cx + 3, tipY - 5, cx, tipY, color);
+        this->fillCircle(cx, tipY - 7, 1, hole);
+    }
+
     // Arrow from the center towards a bearing (radians, clockwise from north; north is up)
     void drawArrow(int16_t cx, int16_t cy, int16_t len, float bearing, uint16_t color = BLACK)
     {
