@@ -17,7 +17,7 @@
 #define BUTTON_PIN 0
 #define BUTTON_NEED_PULLUP
 
-// Battery: 18650 -> TP4056 -> switch -> BAT+, divider 100k/100k into D0 (GPIO1 = ADC1_CH0).
+// Battery: 18650 -> TP4056 -> switch -> BAT+, divider 200k/200k into D0 (GPIO1 = ADC1_CH0), ~10 uA.
 // 4.2 V at the cell reads as 2.1 V at the pin, inside the default 12 dB attenuation range.
 #define BATTERY_PIN 1
 #define ADC_CHANNEL ADC_CHANNEL_0
