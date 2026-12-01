@@ -97,6 +97,16 @@ dice "al día", "hay X.Y.Z" cuando hay un release más nuevo (se lo dice la app)
 nodo tiene una versión más nueva que la publicada. La hora pasa a la zona horaria del celular
 enseguida, sin reiniciar.
 
+### Lo nuevo de la 0.10
+
+- **0.10.0, Trazar ruta:** reemplaza a *Medir señal* en la ficha del nodo. Muestra "Directo" o
+  "N repetidores", el tramo más flojo y la ida y la vuelta con el SNR de cada salto y barras de
+  calidad (bueno ≥ -5 dB, justo ≥ -12 dB, flojo), los mismos cortes que CalandriApp. Espera hasta
+  90 s y entre una y otra pasan 30 s (dice cuántos faltan).
+- **0.10.0, arreglos:** la hora de los mensajes, las coordenadas en los mensajes con *Ir a la
+  ubicación*, la batería llega al 100 % y, si se agota, el MK1 se apaga del todo y vuelve a
+  prender al cargarlo.
+
 ### Lo nuevo de la 0.9
 
 - **0.9.3, Pedir datos:** a un nodo "sin ficha" (sin nombre ni clave) se le pide la ficha desde la
@@ -171,8 +181,8 @@ el encoder para moverse. Solo con BOOT se llega al menú de InkHUD.
   con el teclado. Un mensaje nuevo aparece solo; BOOT te vuelve a donde estabas.
 - **NODOS:** todos los nodos, el último oído arriba, con distancia, rumbo y saltos. Los perdidos
   van tachados (1 h sin oírlos; 13 h si son ROUTER). Al final, el **Radar** con los 10 más cerca.
-  La ficha de cada nodo tiene *Mandarle un mensaje*, *Medir señal* (traceroute: ida y vuelta con el
-  SNR de cada tramo y el más flojo), *Rastrearlo* (brújula), *Pedir datos*, *Marcar favorito* y *Olvidar nodo*.
+  La ficha de cada nodo tiene *Mandarle un mensaje*, *Trazar ruta* (traceroute: ida y vuelta con el
+  SNR y la calidad de cada tramo, y el más flojo), *Rastrearlo* (brújula), *Pedir datos*, *Marcar favorito* y *Olvidar nodo*.
   Un nodo "sin ficha" (sin nombre ni clave, y entonces un directo falla con "sin su clave") aparece con
   su ID; *Pedir datos* le manda nuestra ficha y le pide la suya, como mucho una vez por minuto.
 - **RUMBO:** *Rastrear un nodo*, *Waypoints* (del más cerca al más lejos), *Mapa del grupo* y
@@ -216,7 +226,7 @@ segundos o usá *ESTADO → Apagar*. Con el USB enchufado anda siempre.
 Funcionando y en uso diario: radio, e-paper, InkHUD, botón BOOT, encoder, el Inicio con las
 carátulas, y los mensajes de canal y directos (en el MK1 y en la app conectada).
 
-Sin probar en la placa todavía: el WiFi, *Pedir datos*, *Medir señal* y los ajustes.
+Sin probar en la placa todavía: el WiFi, *Pedir datos*, *Trazar ruta* y los ajustes.
 
 Sin verificar del todo:
 

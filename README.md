@@ -183,7 +183,7 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 
 - **A batería:** que el latch la mantenga prendida al soltar PWR, el apagado completo y el deep sleep.
 - La **lectura de batería**, que no está calibrada contra una medición real.
-- El **WiFi** con su salida de emergencia, **Pedir datos**, **Medir señal** y los **ajustes** de Estado.
+- El **WiFi** con su salida de emergencia, **Pedir datos**, **Trazar ruta** y los **ajustes** de Estado.
 - **GPS:** el módulo todavía no está instalado.
 
 * * *
@@ -361,11 +361,11 @@ aparece solo en pantalla, y BOOT te devuelve a donde estabas.
 Todos los nodos, el último oído arriba, con distancia y rumbo ("1,2 km NO") y saltos. Los
 **perdidos** van tachados: un cliente a la hora sin oírlo, un router a las 13 horas, igual que en
 CalandriApp. Cada nodo abre una **ficha** con cuatro datos (oído, enlace, distancia, batería) y sus
-acciones: **mandarle un mensaje**, **medir señal**, **rastrearlo** con la brújula, **pedir datos**,
+acciones: **mandarle un mensaje**, **trazar la ruta**, **rastrearlo** con la brújula, **pedir datos**,
 **favorito** y **olvidarlo**. *Pedir datos* sirve cuando un nodo aparece "sin ficha" (sin nombre ni
 clave, y entonces un directo falla con "sin su clave"): le manda nuestra ficha y le pide la suya, como
-mucho una vez por minuto. Si un directo falla por la clave, el aviso lo ofrece con un clic. *Medir señal* manda un traceroute y muestra la **ida** y la **vuelta** con el SNR de
-cada tramo ("VOS -3 dB » BASE -8 dB » JUAN"), cuántos saltos hay y cuál es el tramo más flojo. Al
+mucho una vez por minuto. Si un directo falla por la clave, el aviso lo ofrece con un clic. *Trazar ruta* manda un traceroute y muestra la **ida** y la **vuelta**: los repetidores por nombre
+corto, el SNR de cada tramo con barras de calidad (bueno, justo o flojo) y cuál es el tramo más flojo. Al
 final de la lista está el **Radar**: los 10 nodos más cercanos dibujados a escala.
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-rumbo.png" alt="Rumbo" height="26"/></p>

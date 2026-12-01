@@ -208,6 +208,16 @@ reads "al día" (up to date), "hay X.Y.Z" when a newer release is out (the app t
 prueba" when the node runs something newer than the published release. The clock switches to the
 phone's timezone right away, with no reboot.
 
+### What's new in 0.10
+
+- **0.10.0, Trazar ruta (trace route):** replaces *Medir señal* on the node card. Shows "Directo"
+  or "N repetidores", the weakest hop, and the way there and back with the SNR of every hop and
+  quality bars (good ≥ -5 dB, fair ≥ -12 dB, weak), the same cuts as CalandriApp. Waits up to
+  90 s, and 30 s must pass between two of them (it shows how many are left).
+- **0.10.0, fixes:** message times, coordinates in messages with *Ir a la ubicación* (go to the
+  location), the battery reaches 100 %, and when it runs flat the MK1 switches fully off and
+  starts again once charged.
+
 ### What's new in 0.9
 
 - **0.9.3, Pedir datos (ask for its details):** a node "sin ficha" (no name or key) can be asked for its
@@ -281,8 +291,8 @@ needed to move around. BOOT alone only reaches the InkHUD menu.
   message pops up on its own; BOOT takes you back to where you were.
 - **NODOS (nodes):** every node, last heard first, with distance, direction and hops. Lost nodes
   are struck through (1 h unheard; 13 h for ROUTERs). At the end, the **Radar** with the 10
-  nearest. Each node's card has *message*, *Medir señal* (traceroute: there and back with the SNR of
-  every hop and the weakest one), *track it* (compass), *Pedir datos* (ask for its details),
+  nearest. Each node's card has *message*, *Trazar ruta* (traceroute: there and back with the SNR and
+  quality of every hop, and the weakest one), *track it* (compass), *Pedir datos* (ask for its details),
   *favorite* and *forget*. A node "sin ficha" (no name or key, so a DM to it fails with "sin su clave")
   shows its ID; *Pedir datos* sends it our NodeInfo and asks for its own, at most once a minute.
 - **RUMBO (heading):** track a node, waypoints (nearest first), the group map and your own
@@ -323,7 +333,7 @@ until the firmware takes over. To power off, hold PWR for 3 seconds or use *ESTA
 Working and in daily use: radio, e-paper, InkHUD, the BOOT button, the rotary encoder, Inicio with
 its cards, and channel and direct messages (on the MK1 and in the connected app).
 
-Not yet tested on the board: WiFi, *Pedir datos*, *Medir señal* and the settings pages.
+Not yet tested on the board: WiFi, *Pedir datos*, *Trazar ruta* and the settings pages.
 
 Not yet fully verified:
 
