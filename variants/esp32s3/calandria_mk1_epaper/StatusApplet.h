@@ -148,6 +148,7 @@ class StatusApplet : public CalandriaUI<Applet>, public SinglePortModule, public
         p->to = target;
         p->channel = nodeDB->getMeshNodeChannel(target);
         p->decoded.portnum = meshtastic_PortNum_TRACEROUTE_APP;
+        p->want_ack = true; // reliable, as the stock TraceRouteModule and the phone send it (copied to the reply)
         p->decoded.want_response = true;
         p->decoded.payload.size = 0; // empty RouteDiscovery: the route is filled in on the way
         traceTarget = target;
