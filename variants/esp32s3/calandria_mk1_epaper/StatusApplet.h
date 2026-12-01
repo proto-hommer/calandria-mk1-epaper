@@ -20,7 +20,7 @@ ESTADO: the card itself. Four boxes and a list.
          InkHUD menu for anything else. Group, radio and role are set from the app.
 Actions that reboot or power off ask for a second click.
 
-Also the traceroute service used by Nodes -> a node -> "Medir señal" (traceTo): one at a time, with a
+Also the traceroute service used by Nodes -> a node -> "Trazar ruta" (traceTo): one at a time, with a
 cooldown, user-triggered only. The whole RouteDiscovery of the reply is kept for the result screen.
 
 Redraws only when what it shows changes; refreshes every STATUS_REFRESH_MS while on screen.
@@ -121,7 +121,7 @@ class StatusApplet : public CalandriaUI<Applet>, public SinglePortModule, public
     void onNavUp() override { move(-1); }
     void onNavDown() override { move(1); }
 
-    // ---------- Traceroute service (Nodes -> "Medir señal") ----------
+    // ---------- Traceroute service (Nodes -> "Trazar ruta") ----------
     enum TraceState : uint8_t { TRACE_IDLE, TRACE_PENDING, TRACE_FAILED, TRACE_DONE };
 
     // Seconds until another traceroute is allowed (0 = now)
@@ -133,6 +133,9 @@ class StatusApplet : public CalandriaUI<Applet>, public SinglePortModule, public
             return (STATUS_TRACE_COOLDOWN_MS - (millis() - traceSentMs)) / 1000 + 1;
         return 0;
     }
+
+    // Seconds since the last traceroute was sent ("Trazando… 12 s")
+    uint32_t traceElapsedSeconds() const { return traceSentMs ? (millis() - traceSentMs) / 1000 : 0; }
 
     // Send a traceroute to any node. False if one is already running / cooling down.
     bool traceTo(NodeNum target)

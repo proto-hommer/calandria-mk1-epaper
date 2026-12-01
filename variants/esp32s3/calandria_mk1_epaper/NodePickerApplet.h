@@ -13,15 +13,17 @@ NODOS: the card itself is the list of nodes ("Últimos oídos"); a node's card i
            CalandriApp: a client after 1 h unheard, a ROUTER / ROUTER_LATE after 13 h (they send their
            own info every 12 h). The last row opens the Radar (the 10 nearest).
   CARD   : four boxes (Oído, Enlace, Distancia, Batería) and the actions: Mandarle un mensaje (keyboard /
-           canned, MenuApplet::composeTo), Medir señal, Rastrearlo (the compass of TrackApplet),
+           canned, MenuApplet::composeTo), Trazar ruta, Rastrearlo (the compass of TrackApplet),
            Pedir datos (NodeInfoAsk.h: our NodeInfo with want_response, so it answers with its own),
            Marcar / Quitar favorito (NodeDB::set_favorite, no admin packet) and Olvidar nodo (removed
            from the NodeDB without a reboot, after a second click).
            A node without NodeInfo (no name, role or key: a DM to it fails "sin su clave") shows its ID
            with "sin ficha", and Pedir datos comes first.
-  RESULT : Medir señal. A traceroute (sent by StatusApplet, one at a time): IDA (us -> node) and VUELTA
-           (node -> us) with the SNR of every hop, the number of hops, how good the link is and its
-           weakest hop. "Midiendo…" while waiting, "Sin respuesta" after the timeout. Click measures again.
+  RESULT : Trazar ruta. A traceroute (sent by StatusApplet, one at a time, 30 s apart): on top "Directo" or
+           "N repetidores" and the weakest hop; then Ida (us -> node) and Vuelta (node -> us), each node
+           followed by the SNR it heard the previous one with, and 3/2/1 bars for bueno / justo / flojo
+           (>= -5 dB, >= -12 dB, below: the cuts of CalandriApp and Calandria Base). "?" = not known.
+           "Trazando… N s" while waiting, "No contestó" after 90 s. Click traces again.
 BOOT goes back one level (RESULT -> CARD -> LIST); from the list, InkHudNavigator goes back to Inicio.
 
 The list is rebuilt from the NodeDB every NODE_PICKER_REFRESH_MS while on screen, keeping the cursor on
@@ -45,7 +47,7 @@ the same node, and only redrawn when what it shows changed.
 #ifndef NODE_PICKER_REFRESH_MS
 #define NODE_PICKER_REFRESH_MS (2 * 60 * 1000UL)
 #endif
-#define NODE_PICKER_TRACE_POLL_MS (3 * 1000UL)
+#define NODE_PICKER_TRACE_POLL_MS (5 * 1000UL) // e-paper: "Trazando… N s" moves in steps of 5
 
 #include <algorithm>
 #include <climits>
@@ -136,7 +138,7 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
         if (level == RESULT) { // waiting for the traceroute
             StatusApplet *st = status();
             const uint8_t state = st ? (uint8_t)st->traceStateFor(selected) : (uint8_t)0;
-            if (state != shownTraceState)
+            if (state != shownTraceState || state == StatusApplet::TRACE_PENDING) // the seconds count
                 requestUpdate(EInk::UpdateTypes::FAST);
             return state == StatusApplet::TRACE_PENDING ? NODE_PICKER_TRACE_POLL_MS : NODE_PICKER_REFRESH_MS;
         }
@@ -394,7 +396,7 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
         if (!st) {
             notice = "Sin applet Estado";
         } else if (const uint32_t wait = st->traceWaitSeconds()) {
-            notice = fmt("Esperá %lus", (unsigned long)wait); // one at a time, with a cooldown
+            notice = fmt("Esperá %lu s para trazar otra", (unsigned long)wait); // one at a time, 30 s apart
         } else if (st->traceTo(selected)) {
             notice.clear();
             setLevel(RESULT);
@@ -508,7 +510,7 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
                 label = "Mandarle un mensaje";
                 break;
             case MEASURE:
-                label = "Medir señal";
+                label = "Trazar ruta";
                 break;
             case TRACK:
                 label = "Rastrearlo (brújula)";
@@ -533,7 +535,7 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
             printAt(4, height() - 2, parse(notice), LEFT, BOTTOM);
     }
 
-    // ---------- Medir señal ----------
+    // ---------- Trazar ruta ----------
     struct Hop {
         NodeNum from, to;
         int8_t snrQ4; // INT8_MIN = unknown
@@ -565,78 +567,133 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
         return out;
     }
 
-    std::string snrText(int8_t q) { return q == INT8_MIN ? std::string("?") : fmt("%+.0f dB", q / 4.0f); }
+    // Quality of a hop, the cuts of CalandriApp and Calandria Base: 3 bueno (>= -5 dB), 2 justo (>= -12), 1 flojo
+    static uint8_t level(int8_t q) { return q >= -5 * 4 ? 3 : q >= -12 * 4 ? 2 : 1; }
+    static const char *quality(int8_t q) { return level(q) == 3 ? "bueno" : level(q) == 2 ? "justo" : "flojo"; }
 
-    // "VOS -3 dB » BASE -8 dB » JUAN"
-    std::string chain(const std::vector<Hop> &h)
+    std::string snrText(int8_t q) { return q == INT8_MIN ? std::string("?") : fmt("%+.0f", q / 4.0f); }
+
+    // A relay that did not write itself down comes as NODENUM_BROADCAST
+    std::string hopName(NodeNum n) { return n == NODENUM_BROADCAST ? std::string("?") : shortNameOf(n); }
+
+    static constexpr uint16_t ARROW_W = 12, BARS_W = 11;
+
+    // "→", drawn: the font has no arrow
+    void drawHopArrow(int16_t x, int16_t cy)
     {
-        std::string s;
-        for (const Hop &x : h)
-            s += shortNameOf(x.from) + " " + snrText(x.snrQ4) + " » ";
-        if (!h.empty())
-            s += shortNameOf(h.back().to);
-        return s;
+        drawLine(x + 2, cy, x + 9, cy, BLACK);
+        drawLine(x + 6, cy - 3, x + 9, cy, BLACK);
+        drawLine(x + 6, cy + 3, x + 9, cy, BLACK);
     }
 
-    static const char *quality(float worstDb) { return worstDb >= -5 ? "bueno" : worstDb >= -12 ? "justo" : "flojo"; }
+    // Signal bars, readable without color: 3 bueno, 2 justo, 1 flojo (hollow bars for the missing ones)
+    void drawBars(int16_t x, int16_t bottom, uint8_t filled)
+    {
+        for (uint8_t i = 0; i < 3; i++) {
+            const int16_t h = 3 + 2 * i;
+            if (i < filled)
+                fillRect(x + i * 4, bottom - h + 1, 3, h, BLACK);
+            else
+                drawRect(x + i * 4, bottom - h + 1, 3, h, BLACK);
+        }
+    }
+
+    // "Ida:    VOS → RPT1 +6 ▮▮▮ → MC4 -8 ▮▮▯": each node with the SNR it heard the previous one with.
+    // Wraps under the first node. Returns the y below it.
+    int16_t drawChain(int16_t y, const char *title, const std::vector<Hop> &h)
+    {
+        setFont(fontSmall);
+        setTextColor(BLACK);
+        const uint16_t lh = fontSmall.lineHeight() + 4;
+        const int16_t indent = 4 + getTextWidth("Vuelta:") + 6;
+        int16_t mid = y + lh / 2;
+        printAt(4, mid, title, LEFT, MIDDLE);
+        printAt(5, mid, title, LEFT, MIDDLE); // faux bold
+        int16_t x = indent;
+        if (h.empty())
+            return y + lh;
+        const std::string first = hopName(h.front().from);
+        printAt(x, mid, first, LEFT, MIDDLE);
+        x += getTextWidth(first);
+        for (const Hop &hop : h) {
+            const std::string name = hopName(hop.to), snr = snrText(hop.snrQ4);
+            const bool known = hop.snrQ4 != INT8_MIN;
+            const uint16_t w = ARROW_W + getTextWidth(name) + 3 + getTextWidth(snr) + (known ? 3 + BARS_W : 0);
+            if (x + w > width() - 2 && x > indent) {
+                x = indent;
+                y += lh;
+                mid = y + lh / 2;
+            }
+            drawHopArrow(x, mid);
+            x += ARROW_W;
+            printAt(x, mid, name, LEFT, MIDDLE);
+            x += getTextWidth(name) + 3;
+            printAt(x, mid, snr, LEFT, MIDDLE);
+            x += getTextWidth(snr);
+            if (known) {
+                drawBars(x + 3, mid + 3, level(hop.snrQ4));
+                x += 3 + BARS_W;
+            }
+        }
+        return y + lh;
+    }
 
     void renderResult()
     {
         StatusApplet *st = status();
-        drawBar(parse("MEDIR SEÑAL"), shortNameOf(selected), true);
+        drawBar("TRAZAR RUTA", shortNameOf(selected), true);
         setFont(fontSmall);
         const uint8_t state = st ? (uint8_t)st->traceStateFor(selected) : (uint8_t)StatusApplet::TRACE_FAILED;
         shownTraceState = state;
+        const std::string again = parse(notice.empty() ? std::string("Clic: trazar de nuevo") : notice);
         if (state == StatusApplet::TRACE_PENDING) {
             setFont(fontMedium);
-            printAt(X(0.5f), Y(0.45f), parse("Midiendo…"), CENTER, MIDDLE);
+            printAt(X(0.5f), Y(0.45f), parse(fmt("Trazando… %lu s", (unsigned long)st->traceElapsedSeconds())), CENTER, MIDDLE);
             setFont(fontSmall);
             printAt(X(0.5f), Y(0.45f) + fontMedium.lineHeight(), "puede tardar hasta 90 s", CENTER, MIDDLE);
             return;
         }
         if (state != StatusApplet::TRACE_DONE) {
             setFont(fontMedium);
-            printAt(X(0.5f), Y(0.45f), "Sin respuesta", CENTER, MIDDLE);
+            printAt(X(0.5f), Y(0.45f), parse("No contestó"), CENTER, MIDDLE);
             setFont(fontSmall);
-            printAt(X(0.5f), Y(0.45f) + fontMedium.lineHeight(), parse(notice.empty() ? std::string("Clic: medir de nuevo") : notice),
-                    CENTER, MIDDLE);
+            printAt(X(0.5f), Y(0.45f) + fontMedium.lineHeight(), again, CENTER, MIDDLE);
             return;
         }
 
         const std::vector<Hop> out = hops(true), back = hops(false);
-        int16_t y = barHeight() + 4;
-        const uint16_t lh = fontSmall.lineHeight() + 2;
-        auto section = [&](const char *title, const std::vector<Hop> &h) {
-            printAt(4, y, title);
-            printAt(5, y, title); // faux bold
-            y += lh;
-            const std::string c = parse(chain(h));
-            printWrapped(8, y, width() - 12, c);
-            y += getWrappedTextHeight(8, width() - 12, c) + 4;
-        };
-        section("IDA", out);
-        section("VUELTA", back);
-        dottedLine(y);
-        y += 4;
 
-        // Summary: hops, how good, and the weakest hop of either direction
+        // Summary: relays, then the weakest hop of either direction
+        const unsigned relaysOut = out.size() - 1, relaysBack = back.size() - 1;
+        std::string relays;
+        if (relaysOut == 0 && relaysBack == 0)
+            relays = "Directo";
+        else if (relaysOut == relaysBack)
+            relays = fmt("%u repetidor%s", relaysOut, relaysOut == 1 ? "" : "es");
+        else
+            relays = fmt("%u repet. ida, %u vuelta", relaysOut, relaysBack);
         Hop worst = {0, 0, INT8_MIN};
         for (const std::vector<Hop> *dir : {&out, &back})
             for (const Hop &h : *dir)
                 if (h.snrQ4 != INT8_MIN && (worst.snrQ4 == INT8_MIN || h.snrQ4 < worst.snrQ4))
                     worst = h;
-        const unsigned count = out.size();
-        std::string summary = fmt("%u salto%s", count, count == 1 ? "" : "s");
-        if (worst.snrQ4 != INT8_MIN)
-            summary += std::string(" · enlace ") + quality(worst.snrQ4 / 4.0f);
+
+        int16_t y = barHeight() + 4;
         setFont(fontMedium);
-        printAt(4, y, parse(summary));
-        y += fontMedium.lineHeight() + 3;
+        printAt(4, y, relays);
+        y += fontMedium.lineHeight() + 2;
         setFont(fontSmall);
-        if (worst.snrQ4 != INT8_MIN && (out.size() + back.size()) > 2)
-            printWrapped(4, y, width() - 8,
-                         parse("Más flojo: " + shortNameOf(worst.from) + " » " + shortNameOf(worst.to) + " " + snrText(worst.snrQ4)));
-        printAt(4, height() - 2, parse(notice.empty() ? std::string("Clic: medir de nuevo") : notice), LEFT, BOTTOM);
+        if (worst.snrQ4 != INT8_MIN) {
+            const std::string w = parse("Más flojo: " + hopName(worst.from) + " » " + hopName(worst.to) + " " +
+                                        snrText(worst.snrQ4) + " dB, " + quality(worst.snrQ4));
+            printWrapped(4, y, width() - 8, w);
+            y += getWrappedTextHeight(4, width() - 8, w) + 3;
+        }
+        dottedLine(y);
+        y += 4;
+        y = drawChain(y, "Ida:", out);
+        y = drawChain(y + 2, "Vuelta:", back);
+        printAt(4, height() - 2, again, LEFT, BOTTOM);
     }
 };
 
