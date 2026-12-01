@@ -77,7 +77,11 @@ class TraceRouteModule : public ProtobufModule<meshtastic_RouteDiscovery>,
     unsigned long resultShowTime = 0;
     unsigned long cooldownMs = 30000;
     unsigned long resultDisplayMs = 10000;
+#ifdef CALANDRIA_MK2
+    unsigned long trackingTimeoutMs = 90000; // multi-hop round trips are slow (same as the Calandria MK1)
+#else
     unsigned long trackingTimeoutMs = 10000;
+#endif
     String bannerText;
     String resultText;
     std::vector<String> resultLines;

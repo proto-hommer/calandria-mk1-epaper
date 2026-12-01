@@ -193,6 +193,40 @@ void TraceRouteModule::alterReceivedProtobuf(meshtastic_MeshPacket &p, meshtasti
                 LOG_INFO("SNR back[%d] = %d (%.1fdB)", i, r->snr_back[i], (float)r->snr_back[i] / 4.0f);
             }
 
+#ifdef CALANDRIA_MK2
+            // Calandria MK2: every node followed by the SNR it heard the previous hop with, marked with the cuts of
+            // CalandriApp: "+6" bueno (>= -5 dB), "-8~" justo (>= -12 dB), "-14!" flojo, "?" unknown node or SNR.
+            //   MK2 > RPT1 +6 > MC4 -8~
+            //   MC4 > RPT1 ? > MK2 -14!
+            auto name = [this](NodeNum n) { return n == NODENUM_BROADCAST ? String("?") : String(getNodeName(n)); };
+            auto hop = [](const int8_t *snr, pb_size_t count, pb_size_t i) {
+                if (i >= count || snr[i] == INT8_MIN)
+                    return String("?");
+                const float db = snr[i] / 4.0f;
+                String s = db >= 0 ? "+" : "";
+                s += String((int)lroundf(db));
+                if (db < -12.0f)
+                    s += "!";
+                else if (db < -5.0f)
+                    s += "~";
+                return s;
+            };
+            String result = name(nodeDB->getNodeNum());
+            for (pb_size_t i = 0; i <= r->route_count; i++) {
+                result += " > ";
+                result += name(i < r->route_count ? r->route[i] : tracingNode);
+                result += " ";
+                result += hop(r->snr_towards, r->snr_towards_count, i);
+            }
+            result += "\n";
+            result += name(tracingNode);
+            for (pb_size_t i = 0; i <= r->route_back_count; i++) { // route_back: in the order the reply went through
+                result += " > ";
+                result += name(i < r->route_back_count ? r->route_back[i] : nodeDB->getNodeNum());
+                result += " ";
+                result += hop(r->snr_back, r->snr_back_count, i);
+            }
+#else
             String result = "";
 
             // Show request path (from initiator to target)
@@ -264,6 +298,8 @@ void TraceRouteModule::alterReceivedProtobuf(meshtastic_MeshPacket &p, meshtasti
                     result += "dB)";
                 }
             }
+
+#endif
 
             LOG_INFO("Trace route result: %s", result.c_str());
             handleTraceRouteResult(result);
