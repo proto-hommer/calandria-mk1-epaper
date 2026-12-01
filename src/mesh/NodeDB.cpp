@@ -3088,6 +3088,11 @@ void NodeDB::loadFromDisk()
     if (state == LoadFileResult::LOAD_SUCCESS) {
         LOG_INFO("Loaded UIConfig");
     }
+#ifdef CALANDRIA_MK2
+    // No magnetometer: the "Dynamic" heading is guessed from position jumps and spins the ring, so keep north up
+    if (uiconfig.compass_mode == meshtastic_CompassMode_DYNAMIC)
+        uiconfig.compass_mode = meshtastic_CompassMode_FIXED_RING;
+#endif
 
 #ifdef MESHTASTIC_ENCRYPTED_STORAGE
     // Ensure all config segments are persisted to encrypted storage.
