@@ -568,8 +568,8 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
     }
 
     // Quality of a hop, the cuts of CalandriApp and Calandria Base: 3 bueno (>= -5 dB), 2 justo (>= -12), 1 flojo
-    static uint8_t level(int8_t q) { return q >= -5 * 4 ? 3 : q >= -12 * 4 ? 2 : 1; }
-    static const char *quality(int8_t q) { return level(q) == 3 ? "bueno" : level(q) == 2 ? "justo" : "flojo"; }
+    static uint8_t hopLevel(int8_t q) { return q >= -5 * 4 ? 3 : q >= -12 * 4 ? 2 : 1; }
+    static const char *quality(int8_t q) { return hopLevel(q) == 3 ? "bueno" : hopLevel(q) == 2 ? "justo" : "flojo"; }
 
     std::string snrText(int8_t q) { return q == INT8_MIN ? std::string("?") : fmt("%+.0f", q / 4.0f); }
 
@@ -631,7 +631,7 @@ class NodePickerApplet : public CalandriaUI<Applet>, public concurrency::OSThrea
             printAt(x, mid, snr, LEFT, MIDDLE);
             x += getTextWidth(snr);
             if (known) {
-                drawBars(x + 3, mid + 3, level(hop.snrQ4));
+                drawBars(x + 3, mid + 3, hopLevel(hop.snrQ4));
                 x += 3 + BARS_W;
             }
         }
