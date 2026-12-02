@@ -37,7 +37,9 @@
 #define GPS_TX_PIN 43 // D6, ESP TX -> GPS RX
 #define GPS_THREAD_INTERVAL 50
 
-// OLED (SSD1306 or SH1106, detected on the bus) on D4/D5.
+// OLED on D4/D5. The 0.96" bicolor panel answers the bus probe like an SH1106, and the SH1106 driver then
+// shifts the picture 2 px right, so pin the SSD1306 driver. For the 1.3" SH1106 panel use USE_SH1106 instead.
+#define USE_SSD1306
 #define I2C_SDA 5
 #define I2C_SCL 6
 
