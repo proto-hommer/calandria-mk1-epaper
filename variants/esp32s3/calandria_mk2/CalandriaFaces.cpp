@@ -45,7 +45,7 @@ enum Face : uint8_t { INICIO, MENSAJES, NODOS, RADAR, WAYPOINTS, GPS_FACE, EQUIP
 const char *const FACE_TITLES[FACE_COUNT] = {"Calandria", "Mensajes", "Nodos", "Radar", "Waypoints", "GPS", "Equipo"};
 
 /// Screens inside the faces. FACES is the bottom of the stack.
-enum Kind : uint8_t { FACES, CONVS, THREAD, REPLY, NODES, NODE, RADAR_PICK, WPT_PICK, GPS_OPTS, EQUIPO_OPTS, CONFIRM_OFF };
+enum Kind : uint8_t { FACES, CONVS, THREAD, REPLY, NODES, NODE, RADAR_PICK, WPT_PICK, GPS_OPTS, CHAN_PICK, EQUIPO_OPTS, CONFIRM_OFF };
 
 struct Level {
     Kind kind;
@@ -1035,6 +1035,32 @@ void rowGps(int i, char *l, char *r)
     }
 }
 
+/// The channels in use (primary first), for "Mandar al chat".
+std::vector<uint8_t> chanList()
+{
+    std::vector<uint8_t> out;
+    for (uint8_t i = 0; i < channels.getNumChannels(); i++)
+        if (channels.getByIndex(i).role != meshtastic_Channel_Role_DISABLED)
+            out.push_back(i);
+    return out;
+}
+
+void rowChan(int i, char *l, char *r)
+{
+    const auto list = chanList();
+    if (i >= (int)list.size())
+        return;
+    snprintf(l, 48, "#%s", channels.getName(list[i]));
+    snprintf(r, 24, "%s", channels.usesPublicKey(list[i]) ? "público" : "privado");
+}
+
+void drawChanPick(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    const int count = chanList().size();
+    drawInsideStrip(d, x, y, "Mandar a", lv.sel, count);
+    drawList(d, x, y, lv, count, rowChan);
+}
+
 void drawGpsOpts(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
 {
     drawInsideStrip(d, x, y, "GPS", lv.sel, 3);
@@ -1177,21 +1203,29 @@ void pressInside(Level &lv)
                 gps->disable();
             service->reloadConfig(SEGMENT_CONFIG);
         } else if (lv.sel == 1) {
-            // a text message on the primary channel, the one the group reads
             meshtastic_PositionLite me;
-            if (!ownPosition(me)) {
+            if (!ownPosition(me))
                 banner("Sin posición todavía");
-                break;
-            }
-            char text[96];
-            snprintf(text, sizeof(text), "Estoy acá: %.5f,%.5f", me.latitude_i * 1e-7, me.longitude_i * 1e-7);
-            sendText(NODENUM_BROADCAST, 0, text);
-            banner("Enviada al chat");
+            else
+                push(CHAN_PICK); // which channel: public or one of the groups
         } else if (positionModule) {
             // a position packet: it moves our dot on the other nodes' maps, it is not a chat message
             banner(positionModule->sendOurPosition() ? "Actualizada en mapas" : "El canal no comparte posición");
         }
         break;
+    case CHAN_PICK: {
+        // a text message on the chosen channel
+        const auto list = chanList();
+        meshtastic_PositionLite me;
+        if (lv.sel >= (int)list.size() || !ownPosition(me))
+            break;
+        char text[96];
+        snprintf(text, sizeof(text), "Estoy acá: %.5f,%.5f", me.latitude_i * 1e-7, me.longitude_i * 1e-7);
+        sendText(NODENUM_BROADCAST, list[lv.sel], text);
+        pop();
+        banner("Enviada al chat");
+        break;
+    }
     case EQUIPO_OPTS:
         switch (lv.sel) {
         case 0:
@@ -1269,6 +1303,8 @@ void drawFaces(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16
         return drawWaypointPick(display, x, y, lv);
     case GPS_OPTS:
         return drawGpsOpts(display, x, y, lv);
+    case CHAN_PICK:
+        return drawChanPick(display, x, y, lv);
     case EQUIPO_OPTS:
         return drawEquipoOpts(display, x, y, lv);
     case CONFIRM_OFF:
