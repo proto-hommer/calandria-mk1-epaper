@@ -89,6 +89,9 @@ extern NicheGraphics::BaseUIEInkDisplay *setupNicheGraphicsBaseUI();
 #include "modules/WaypointModule.h"
 #include "sleep.h"
 #include "target_specific.h"
+#ifdef CALANDRIA_MK2
+#include "../variants/esp32s3/calandria_mk2/CalandriaFaces.h"
+#endif
 extern MessageStore messageStore;
 
 #if HAS_WIFI && !defined(ARCH_PORTDUINO)
@@ -1428,6 +1431,13 @@ void Screen::setFrames(FrameFocus focus)
         focus = FOCUS_FAULT; // Change our "focus" parameter, to ensure we show the fault frame
     }
 
+#ifdef CALANDRIA_MK2
+    // Calandria MK2: one frame with its own faces instead of the stock frames
+    fsi.positions.home = fsi.positions.deviceFocused = fsi.positions.textMessage = numframes;
+    normalFrames[numframes++] = calandria::drawFaces;
+    indicatorIcons.push_back(icon_home);
+    PUSH_FRAME_TITLE("Calandria");
+#else
 #if defined(DISPLAY_CLOCK_FRAME)
     if (!hiddenFrames.clock) {
         fsi.positions.clock = numframes;
@@ -1558,6 +1568,7 @@ void Screen::setFrames(FrameFocus focus)
         PUSH_FRAME_TITLE("WiFi");
     }
 #endif
+#endif // CALANDRIA_MK2
 
     // Beware of what changes you make in this code!
     // We pass numframes into GetMeshModulesWithUIFrames() which is highly important!
@@ -1595,7 +1606,13 @@ void Screen::setFrames(FrameFocus focus)
     if (numMeshNodes > 0)
         numMeshNodes--;
 
+#ifdef CALANDRIA_MK2
+    fsi.positions.firstFavorite = 255;
+    fsi.positions.lastFavorite = 255;
+    if (false) {
+#else
     if (!hiddenFrames.show_favorites) {
+#endif
         // Temporary array to hold favorite node frames
         std::vector<FrameCallback> favoriteFrames;
 
@@ -2217,6 +2234,13 @@ int Screen::handleInputEvent(const InputEvent *event)
         menuHandler::handleMenuSwitch(dispdev);
         return 0;
     }
+#ifdef CALANDRIA_MK2
+    if (showingNormalScreen && ui->getUiState()->currentFrame == framesetInfo.positions.home &&
+        !anyModuleInterceptingInput() && calandria::handleFacesInput(event)) {
+        setFastFramerate();
+        return 0;
+    }
+#endif
     // UP/DOWN in message screen scrolls through message threads
     if (ui->getUiState()->currentFrame == framesetInfo.positions.textMessage) {
 

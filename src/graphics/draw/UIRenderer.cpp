@@ -2103,6 +2103,10 @@ void UIRenderer::notifyScreenWoke()
 // cppcheck-suppress constParameterPointer; signature must match OverlayCallback typedef from OLEDDisplayUi library
 void UIRenderer::drawNavigationBar(OLEDDisplay *display, OLEDDisplayUiState *state)
 {
+#ifdef CALANDRIA_MK2
+    // The Calandria faces draw their own position marks in the yellow strip
+    return;
+#endif
 #if BASEUI_HAS_GAMES
     // Hide the navigation bar while a game owns the screen (the attract screen doesn't intercept,
     // so the nav bar stays visible there).
