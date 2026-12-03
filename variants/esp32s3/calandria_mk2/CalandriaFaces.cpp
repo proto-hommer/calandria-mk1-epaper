@@ -1365,18 +1365,74 @@ void drawMark(OLEDDisplay *d, float ox, float oy, float h, float fraction)
 }
 } // namespace
 
+namespace
+{
+// Contour background of the intro, the same three "hills" as the CalandriApp and Base intros (static/intro.js):
+// {x, y as a fraction of the screen, phase, rings}
+const float HILLS[3][4] = {{0.26f, 0.25f, 0.4f, 14}, {0.82f, 0.68f, 1.7f, 12}, {0.17f, 0.90f, 2.9f, 8}};
+constexpr float RING_STEP = 13.0f;    // px between contour lines
+constexpr uint32_t SCAN_MS = 1500;    // the scan line sweeps the blue area in this time
+constexpr int16_t HALO_CX = 64, HALO_CY = 39, HALO_RX = 36, HALO_RY = 26; // kept clear around the logo
+
+float easeOut(float t)
+{
+    return t >= 1 ? 1 : 1 - (1 - t) * (1 - t) * (1 - t);
+}
+
+/// Dotted contour rings, only in the blue area, only above `maxY`, never inside the logo's halo.
+void drawContours(OLEDDisplay *d, int16_t x, int16_t y, int16_t maxY)
+{
+    for (const auto &h : HILLS) {
+        const float px = h[0] * W, py = h[1] * 64, ph = h[2];
+        for (int k = 1; k <= (int)h[3]; k++) {
+            const float r = RING_STEP * k;
+            const int n = (int)(2 * (float)M_PI * r * 1.2f / 2); // a dot every ~2 px
+            for (int i = 0; i < n; i++) {
+                const float a = i * 2 * (float)M_PI / n;
+                const float rr = r * (1 + 0.10f * sinf(3 * a + ph + k * 0.3f) + 0.05f * sinf(5 * a + ph * 2));
+                const int16_t qx = lroundf(px + rr * cosf(a)), qy = lroundf(py + rr * sinf(a) * 1.15f);
+                if (qx < 0 || qx >= W || qy < BLUE_TOP || qy > maxY)
+                    continue;
+                const float ex = (qx - HALO_CX) / (float)HALO_RX, ey = (qy - HALO_CY) / (float)HALO_RY;
+                if (ex * ex + ey * ey < 1)
+                    continue;
+                d->setPixel(x + qx, y + qy);
+            }
+        }
+    }
+}
+} // namespace
+
 void drawBoot(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16_t y)
 {
     (void)state;
+    static uint32_t startMs = 0;
+    if (!startMs)
+        startMs = millis();
+    const uint32_t t = millis() - startMs;
+    const bool scanning = t < SCAN_MS;
+    if (scanning)
+        lastAnimationMs = millis(); // keep the frame rate up while the scan runs
+
     display->clear();
     display->setColor(WHITE);
     display->setFont(ArialMT_Plain_10);
     display->setTextAlignment(TEXT_ALIGN_CENTER);
     display->drawString(x + W / 2, y, "Powered by Meshtastic®");
+
+    // the relief, revealed from top to bottom by the scan line, then the logo on top
+    const int16_t scanY = BLUE_TOP + (int16_t)lroundf((64 - BLUE_TOP) * easeOut(t / (float)SCAN_MS));
+    drawContours(display, x, y, scanning ? scanY : 63);
     static const uint8_t xbm[] = USERPREFS_OEM_IMAGE_DATA;
     // same place as the stock OEM screen on a 128x64 panel: the drawing starts at the first blue row
     display->drawXbm(x + (W - USERPREFS_OEM_IMAGE_WIDTH) / 2, y + (64 - USERPREFS_OEM_IMAGE_HEIGHT) / 2 + 2,
                      USERPREFS_OEM_IMAGE_WIDTH, USERPREFS_OEM_IMAGE_HEIGHT, xbm);
+    if (scanning) {
+        display->setColor(BLACK);
+        display->fillRect(x, y + scanY + 1, W, 64 - scanY);
+        display->setColor(WHITE);
+        display->drawHorizontalLine(x, y + scanY, W);
+    }
 }
 
 void drawTracing(OLEDDisplay *display, int16_t x, int16_t y, uint32_t node, uint32_t elapsedMs)
