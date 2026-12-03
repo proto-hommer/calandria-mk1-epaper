@@ -1028,15 +1028,17 @@ void rowGps(int i, char *l, char *r)
         snprintf(l, 48, "GPS");
         snprintf(r, 24, "%s",
                  config.position.gps_mode == meshtastic_Config_PositionConfig_GpsMode_ENABLED ? "Prendido" : "Apagado");
+    } else if (i == 1) {
+        snprintf(l, 48, "Mandar al chat");
     } else {
-        snprintf(l, 48, "Mandar mi posición");
+        snprintf(l, 48, "Actualizar en mapas");
     }
 }
 
 void drawGpsOpts(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
 {
-    drawInsideStrip(d, x, y, "GPS", lv.sel, 2);
-    drawList(d, x, y, lv, 2, rowGps);
+    drawInsideStrip(d, x, y, "GPS", lv.sel, 3);
+    drawList(d, x, y, lv, 3, rowGps);
 }
 
 void rowEquipo(int i, char *l, char *r)
@@ -1174,9 +1176,20 @@ void pressInside(Level &lv)
             else
                 gps->disable();
             service->reloadConfig(SEGMENT_CONFIG);
+        } else if (lv.sel == 1) {
+            // a text message on the primary channel, the one the group reads
+            meshtastic_PositionLite me;
+            if (!ownPosition(me)) {
+                banner("Sin posición todavía");
+                break;
+            }
+            char text[96];
+            snprintf(text, sizeof(text), "Estoy acá: %.5f,%.5f", me.latitude_i * 1e-7, me.longitude_i * 1e-7);
+            sendText(NODENUM_BROADCAST, 0, text);
+            banner("Enviada al chat");
         } else if (positionModule) {
-            positionModule->sendOurPosition();
-            banner("Posición enviada");
+            // a position packet: it moves our dot on the other nodes' maps, it is not a chat message
+            banner(positionModule->sendOurPosition() ? "Actualizada en mapas" : "El canal no comparte posición");
         }
         break;
     case EQUIPO_OPTS:
