@@ -30,6 +30,10 @@
 #define ADC_CHANNEL ADC_CHANNEL_0
 #define ADC_MULTIPLIER 2.0
 #define BATTERY_SENSE_RESOLUTION_BITS 12
+// The 200k/200k divider has no capacitor and the reading moves with every TX: average 64 samples and smooth hard
+// (one reading every 5 s, each new one weighs 15%, so it settles in about half a minute).
+#define BATTERY_SENSE_SAMPLES 64
+#define BATTERY_FILTER_ALPHA 0.15f
 
 // GPS: u-blox NEO-6M on D6/D7. No standby or reset line (GPIO1 is the battery divider).
 #define HAS_GPS 1

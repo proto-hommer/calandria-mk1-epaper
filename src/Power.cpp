@@ -445,6 +445,10 @@ class AnalogBatteryLevel : public HasBatteryLevel
 #define ADC_MULTIPLIER 2.0
 #endif
 
+#ifndef BATTERY_FILTER_ALPHA
+#define BATTERY_FILTER_ALPHA 0.5f // weight of each new battery reading in the smoothing filter
+#endif
+
 #ifndef BATTERY_SENSE_SAMPLES
 #define BATTERY_SENSE_SAMPLES                                                                                                    \
     15 // Set the number of samples, it has an effect of increasing sensitivity in
@@ -506,7 +510,7 @@ class AnalogBatteryLevel : public HasBatteryLevel
                 initial_read_done = true;
             } else {
                 // Already initialized - filter this reading
-                last_read_value += (scaled - last_read_value) * 0.5; // Virtual LPF
+                last_read_value += (scaled - last_read_value) * BATTERY_FILTER_ALPHA; // Virtual LPF
             }
 
             // LOG_DEBUG("battery gpio %d raw val=%u scaled=%u filtered=%u",
