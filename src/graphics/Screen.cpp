@@ -937,13 +937,18 @@ void Screen::setup()
     // Enable UTF-8 to display mapping
     dispdev->setFontTableLookupFunction(customFontTableLookup);
 
-#ifdef USERPREFS_OEM_TEXT
+#if defined(USERPREFS_OEM_TEXT) && !defined(CALANDRIA_MK2)
     logo_timeout *= 2; // Give more time for branded boot logos
 #endif
 
     // Configure alert frames (e.g., "Resuming..." or region name)
     EINK_ADD_FRAMEFLAG(dispdev, DEMAND_FAST); // Skip slow refresh
     alertFrames[0] = [this](OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16_t y) {
+#ifdef CALANDRIA_MK2
+        // Calandria MK2 boots straight into its own logo
+        calandria::drawBoot(display, state, x, y);
+        return;
+#endif
 #ifdef ARCH_ESP32
         if (wakeCause == ESP_SLEEP_WAKEUP_TIMER || wakeCause == ESP_SLEEP_WAKEUP_EXT1)
             graphics::UIRenderer::drawFrameText(display, state, x, y, "Resuming...");
@@ -1136,7 +1141,7 @@ int32_t Screen::runOnce()
         showingBootScreen = false;
     }
 
-#ifdef USERPREFS_OEM_TEXT
+#if defined(USERPREFS_OEM_TEXT) && !defined(CALANDRIA_MK2)
     static bool showingOEMBootScreen = true;
     if (showingOEMBootScreen && Throttle::hasElapsed(serialSinceMsec, logo_timeout / 2)) {
         LOG_INFO("Switch to OEM screen...");
@@ -1276,6 +1281,10 @@ int32_t Screen::runOnce()
     }
 #endif
 
+#ifdef CALANDRIA_MK2
+    if (calandria::wantsFastFrames())
+        desiredFramerate = 10; // the trace route animation
+#endif
     if (targetFramerate != desiredFramerate && ui->getUiState()->frameState == FIXED) {
         // oldFrameState = ui->getUiState()->frameState;
         targetFramerate = desiredFramerate;

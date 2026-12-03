@@ -1300,6 +1300,116 @@ bool handleFacesInput(const InputEvent *event)
     }
 }
 
+// ======================================================================= boot and trace route
+
+namespace
+{
+// The Calandria mark, in the units of its SVG (see tools/oled_logo.py)
+const int16_t MARK_POINTS[][2] = {{168, 62}, {138, 47}, {124, 53}, {98, 74},  {72, 106}, {28, 156}, {36, 168},
+                                  {84, 124}, {120, 120}, {146, 98}, {152, 70}, {108, 96},  {128, 92}};
+constexpr int MARK_OUTLINE = 11; // the first 11 points close the outline
+const int16_t MARK_EDGES[][4] = {{168, 62, 136, 66}, {138, 47, 136, 66}, {124, 53, 136, 66}, {152, 70, 136, 66},
+                                 {98, 74, 136, 66},  {98, 74, 108, 96},  {136, 66, 128, 92}, {152, 70, 128, 92},
+                                 {146, 98, 128, 92}, {120, 120, 128, 92}, {108, 96, 128, 92}, {108, 96, 72, 106},
+                                 {108, 96, 84, 124}, {108, 96, 120, 120}, {72, 106, 84, 124}, {84, 124, 28, 156},
+                                 {108, 96, 136, 66}};
+constexpr int MARK_EDGE_COUNT = sizeof(MARK_EDGES) / sizeof(MARK_EDGES[0]);
+constexpr int16_t EYE_X = 136, EYE_Y = 66;
+uint32_t lastAnimationMs = 0;
+
+struct Seg {
+    float x0, y0, x1, y1;
+};
+
+/// All the strokes of the mark, outline first, scaled to `h` px tall with its top-left at (ox, oy).
+int markSegments(Seg *out, float ox, float oy, float h)
+{
+    const float s = h / 144.0f;
+    auto tx = [&](int16_t v) { return ox + (v - 12) * s; };
+    auto ty = [&](int16_t v) { return oy + (v - 34) * s; };
+    int n = 0;
+    for (int i = 0; i < MARK_OUTLINE; i++) {
+        const auto &a = MARK_POINTS[i], &b = MARK_POINTS[(i + 1) % MARK_OUTLINE];
+        out[n++] = {tx(a[0]), ty(a[1]), tx(b[0]), ty(b[1])};
+    }
+    for (int i = 0; i < MARK_EDGE_COUNT; i++)
+        out[n++] = {tx(MARK_EDGES[i][0]), ty(MARK_EDGES[i][1]), tx(MARK_EDGES[i][2]), ty(MARK_EDGES[i][3])};
+    return n;
+}
+
+/// The mark's nodes, plus `fraction` (0-1) of its strokes.
+void drawMark(OLEDDisplay *d, float ox, float oy, float h, float fraction)
+{
+    Seg segs[MARK_OUTLINE + MARK_EDGE_COUNT];
+    const int n = markSegments(segs, ox, oy, h);
+    float total = 0;
+    for (int i = 0; i < n; i++)
+        total += hypotf(segs[i].x1 - segs[i].x0, segs[i].y1 - segs[i].y0);
+    float left = total * fraction;
+    for (int i = 0; i < n && left > 0; i++) {
+        const Seg &g = segs[i];
+        const float len = hypotf(g.x1 - g.x0, g.y1 - g.y0);
+        const float f = len > 0 ? std::min(1.0f, left / len) : 1.0f;
+        d->drawLine(lroundf(g.x0), lroundf(g.y0), lroundf(g.x0 + (g.x1 - g.x0) * f), lroundf(g.y0 + (g.y1 - g.y0) * f));
+        left -= len;
+    }
+    const float s = h / 144.0f;
+    for (const auto &p : MARK_POINTS)
+        d->fillRect(lroundf(ox + (p[0] - 12) * s) - 1, lroundf(oy + (p[1] - 34) * s) - 1, 3, 3);
+    const int16_t ex = lroundf(ox + (EYE_X - 12) * s), ey = lroundf(oy + (EYE_Y - 34) * s);
+    d->setColor(BLACK);
+    d->fillCircle(ex, ey, 3);
+    d->setColor(WHITE);
+    d->drawCircle(ex, ey, 3);
+    d->setPixel(ex, ey);
+}
+} // namespace
+
+void drawBoot(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16_t y)
+{
+    (void)state;
+    display->clear();
+    display->setColor(WHITE);
+    display->setFont(ArialMT_Plain_10);
+    display->setTextAlignment(TEXT_ALIGN_CENTER);
+    display->drawString(x + W / 2, y, "Powered by Meshtastic®");
+    static const uint8_t xbm[] = USERPREFS_OEM_IMAGE_DATA;
+    // same place as the stock OEM screen on a 128x64 panel: the drawing starts at the first blue row
+    display->drawXbm(x + (W - USERPREFS_OEM_IMAGE_WIDTH) / 2, y + (64 - USERPREFS_OEM_IMAGE_HEIGHT) / 2 + 2,
+                     USERPREFS_OEM_IMAGE_WIDTH, USERPREFS_OEM_IMAGE_HEIGHT, xbm);
+}
+
+void drawTracing(OLEDDisplay *display, int16_t x, int16_t y, uint32_t node, uint32_t elapsedMs)
+{
+    lastAnimationMs = millis();
+    display->clear();
+    display->setColor(WHITE);
+    display->setFont(ArialMT_Plain_10);
+    char buf[40];
+    snprintf(buf, sizeof(buf), "%lu s", (unsigned long)(elapsedMs / 1000));
+    display->setTextAlignment(TEXT_ALIGN_RIGHT);
+    display->drawString(x + W, y, buf);
+    display->setTextAlignment(TEXT_ALIGN_LEFT);
+    display->drawString(x, y, "Trazando ruta");
+
+    // the figure draws itself in 6 s, stays whole for 1 s, and starts again
+    const uint32_t phase = elapsedMs % 7000;
+    drawMark(display, x + 2, y + 18, 44, phase >= 6000 ? 1.0f : phase / 6000.0f);
+
+    const int16_t cx = x + 60, cw = W - 60;
+    display->drawString(cx, y + 20, "hacia");
+    fitText(display, nodeName(node), buf, sizeof(buf), cw);
+    display->drawString(cx, y + 32, buf);
+    const int dots = (elapsedMs / 500) % 4;
+    snprintf(buf, sizeof(buf), "esperando%.*s", dots, "...");
+    display->drawString(cx, y + 48, buf);
+}
+
+bool wantsFastFrames()
+{
+    return lastAnimationMs && millis() - lastAnimationMs < 1000;
+}
+
 } // namespace calandria
 
 #endif

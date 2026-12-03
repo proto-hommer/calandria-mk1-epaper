@@ -1,4 +1,7 @@
 #include "TraceRouteModule.h"
+#ifdef CALANDRIA_MK2
+#include "../variants/esp32s3/calandria_mk2/CalandriaFaces.h"
+#endif
 #include "MeshService.h"
 #include "NodeDB.h"
 #include "UptimeClock.h"
@@ -842,9 +845,13 @@ void TraceRouteModule::drawFrame(OLEDDisplay *display, OLEDDisplayUiState *state
     display->setTextAlignment(TEXT_ALIGN_CENTER);
 
     if (runState == TRACEROUTE_STATE_TRACKING) {
+#ifdef CALANDRIA_MK2
+        calandria::drawTracing(display, x, y, tracingNode, millis() - lastTraceRouteTime);
+#else
         display->setFont(FONT_MEDIUM);
         int centerY = y + (display->getHeight() / 2) - (FONT_HEIGHT_MEDIUM / 2);
         display->drawString(display->getWidth() / 2 + x, centerY, bannerText);
+#endif
 
     } else if (runState == TRACEROUTE_STATE_RESULT) {
         display->setFont(FONT_MEDIUM);

@@ -16,4 +16,13 @@ void drawFaces(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16
 
 /// Called while the faces frame is on screen. True if the event was used.
 bool handleFacesInput(const InputEvent *event);
+
+/// Boot screen: the Calandria logo, with "Powered by Meshtastic" in the yellow strip.
+void drawBoot(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16_t y);
+
+/// Trace route in progress: the nodes of the Calandria mark, joined by a line that keeps drawing the figure.
+void drawTracing(OLEDDisplay *display, int16_t x, int16_t y, uint32_t node, uint32_t elapsedMs);
+
+/// True while an animation is on screen, so Screen keeps a fast frame rate.
+bool wantsFastFrames();
 } // namespace calandria
