@@ -6,13 +6,14 @@
 #include "CalandriaFaces.h"
 
 #include "GPSStatus.h"
-#include "gps/GPS.h"
+#include "MeshService.h"
 #include "MessageStore.h"
 #include "NodeDB.h"
 #include "PowerStatus.h"
 #include "UptimeClock.h"
 #include "WaypointStore.h"
 #include "airtime.h"
+#include "gps/GPS.h"
 #include "gps/GeoCoord.h"
 #include "gps/RTC.h"
 #include "graphics/Screen.h"
@@ -21,30 +22,80 @@
 #include "input/InputBroker.h"
 #include "main.h"
 #include "mesh/Channels.h"
+#include "mesh/Router.h"
+#include "modules/AdminModule.h"
+#include "modules/CannedMessageModule.h"
+#include "modules/PositionModule.h"
+#include "modules/TraceRouteModule.h"
 #include <OLEDDisplayFonts.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace calandria
 {
 namespace
 {
 
+// ======================================================================= state
+
 enum Face : uint8_t { INICIO, MENSAJES, NODOS, RADAR, WAYPOINTS, GPS_FACE, EQUIPO, FACE_COUNT };
 const char *const FACE_TITLES[FACE_COUNT] = {"Calandria", "Mensajes", "Nodos", "Radar", "Waypoints", "GPS", "Equipo"};
 
+/// Screens inside the faces. FACES is the bottom of the stack.
+enum Kind : uint8_t { FACES, CONVS, THREAD, REPLY, NODES, NODE, RADAR_PICK, WPT_PICK, GPS_OPTS, EQUIPO_OPTS, CONFIRM_OFF };
+
+struct Level {
+    Kind kind;
+    int16_t sel;
+    int16_t top;
+    uint32_t arg;  // node number or conversation index, depending on the kind
+    uint8_t chan;  // channel, for REPLY
+};
+
 constexpr int16_t W = 128;
 constexpr int16_t BLUE_TOP = 16; // rows 0-15 are the yellow strip on the bicolor panel
+constexpr int16_t ROW_H = 12;
+constexpr uint8_t MAX_DEPTH = 6;
 
 uint8_t face = INICIO;
-size_t seenMessages = 0; // messages already known, to jump to Mensajes when a new one arrives
+Level levels[MAX_DEPTH] = {{FACES, 0, 0, 0, 0}};
+uint8_t depth = 0;
+size_t seenMessages = 0;  // messages already known, to jump to Mensajes when a new one arrives
+NodeNum radarTarget = 0;  // 0 = the closest node
+uint32_t waypointTarget = 0; // 0 = the newest waypoint
 
 const char *const DIAS[7] = {"dom", "lun", "mar", "mié", "jue", "vie", "sáb"};
 const char *const MESES[12] = {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
 const char *const RUMBOS[8] = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+const char *const QUICK[] = {"OK", "Voy para allá", "Estoy bien", "Llego en 10", "¿Dónde estás?", "Necesito ayuda", "Escribir..."};
+constexpr int QUICK_COUNT = sizeof(QUICK) / sizeof(QUICK[0]);
+const char *const NODE_ACTIONS[] = {"Mensaje directo", "Trazar ruta", "Ver en radar", "Favorito"};
+constexpr int NODE_ACTION_COUNT = 4;
+const char *const EQUIPO_ROWS[] = {"Brillo", "Bluetooth", "Menú Meshtastic", "Reiniciar", "Apagar"};
+constexpr int EQUIPO_COUNT = 5;
 
-// ---------- small helpers ----------
+Level &cur()
+{
+    return levels[depth];
+}
+
+void push(Kind kind, int16_t sel = 0, uint32_t arg = 0, uint8_t chan = 0)
+{
+    if (depth + 1 >= MAX_DEPTH)
+        return;
+    levels[++depth] = {kind, sel, 0, arg, chan};
+}
+
+void pop()
+{
+    if (depth > 0)
+        depth--;
+}
+
+// ======================================================================= helpers
 
 /// "ahora", "5m", "3h", "2d"
 void agoText(uint32_t secs, char *out, size_t n)
@@ -57,6 +108,12 @@ void agoText(uint32_t secs, char *out, size_t n)
         snprintf(out, n, "%luh", (unsigned long)(secs / 3600));
     else
         snprintf(out, n, "%lud", (unsigned long)(secs / 86400));
+}
+
+uint32_t messageAge(const StoredMessage &m)
+{
+    const uint32_t now = m.isBootRelative ? Time::getUptimeSecs() : getValidTime(RTCQuality::RTCQualityDevice, true);
+    return now > m.timestamp ? now - m.timestamp : 0;
 }
 
 /// Decimal comma, the way it is written here.
@@ -95,6 +152,11 @@ const char *nodeName(const meshtastic_NodeInfoLite *n)
     return "?";
 }
 
+const char *nodeName(NodeNum num)
+{
+    return nodeName(nodeDB->getMeshNode(num));
+}
+
 /// Cut a string with "." so it fits in maxW pixels with the current font.
 void fitText(OLEDDisplay *d, const char *src, char *out, size_t n, int16_t maxW)
 {
@@ -104,8 +166,7 @@ void fitText(OLEDDisplay *d, const char *src, char *out, size_t n, int16_t maxW)
         return;
     size_t len = strlen(out);
     while (len > 0) {
-        // step back over whole UTF-8 characters
-        do {
+        do { // step back over whole UTF-8 characters
             len--;
         } while (len > 0 && (out[len] & 0xC0) == 0x80);
         out[len] = '.';
@@ -113,6 +174,47 @@ void fitText(OLEDDisplay *d, const char *src, char *out, size_t n, int16_t maxW)
         if (d->getStringWidth(out) <= maxW)
             return;
     }
+}
+
+/// Word-wrap `text` into up to `maxLines` lines of `maxW` pixels; the last line is cut with ".".
+int wrapText(OLEDDisplay *d, const char *text, char lines[][64], int maxLines, int16_t maxW)
+{
+    int count = 0;
+    const char *p = text;
+    while (*p && count < maxLines) {
+        while (*p == ' ')
+            p++;
+        if (!*p)
+            break;
+        if (count == maxLines - 1) {
+            fitText(d, p, lines[count++], 64, maxW);
+            break;
+        }
+        // take as many words as fit
+        size_t best = 0, i = 0;
+        char tmp[64];
+        while (p[i] && i < sizeof(tmp) - 1) {
+            if (p[i] == ' ' || p[i + 1] == '\0') {
+                const size_t end = (p[i] == ' ') ? i : i + 1;
+                memcpy(tmp, p, end);
+                tmp[end] = '\0';
+                if (d->getStringWidth(tmp) > maxW)
+                    break;
+                best = end;
+            }
+            i++;
+        }
+        if (best == 0) { // one long word: cut it by characters
+            fitText(d, p, lines[count], 64, maxW);
+            best = strlen(lines[count]) - 1;
+            count++;
+        } else {
+            memcpy(lines[count], p, best);
+            lines[count++][best] = '\0';
+        }
+        p += best;
+    }
+    return count;
 }
 
 void dottedLine(OLEDDisplay *d, int16_t x, int16_t y)
@@ -139,21 +241,42 @@ bool ownPosition(meshtastic_PositionLite &pos)
     return me && nodeDB->hasValidPosition(me) && nodeDB->copyNodePosition(me->num, pos);
 }
 
-/// North-up compass with an arrow to `bearingDeg`, centered at (cx, cy).
+/// Distance (m) and bearing (degrees, 0-360) from `me` to a point.
+void measure(const meshtastic_PositionLite &me, int32_t lat, int32_t lon, float &meters, float &deg)
+{
+    meters = GeoCoord::latLongToMeter(DegD(me.latitude_i), DegD(me.longitude_i), DegD(lat), DegD(lon));
+    deg = GeoCoord::bearing(DegD(me.latitude_i), DegD(me.longitude_i), DegD(lat), DegD(lon)) * 180.0f / (float)M_PI;
+    if (deg < 0)
+        deg += 360.0f;
+}
+
+bool nodeTarget(NodeNum num, const meshtastic_PositionLite &me, float &meters, float &deg)
+{
+    const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(num);
+    meshtastic_PositionLite p;
+    if (!n || !nodeDB->hasValidPosition(n) || !nodeDB->copyNodePosition(num, p))
+        return false;
+    measure(me, p.latitude_i, p.longitude_i, meters, deg);
+    return true;
+}
+
+/// North-up compass with an arrow to `bearingDeg`, centered at (cx, cy). The N sits in a gap at the top of the ring.
 void compass(OLEDDisplay *d, int16_t cx, int16_t cy, int16_t r, float bearingDeg)
 {
     const int steps = 48;
     for (int i = 0; i < steps; i += 2) {
         const float a = i * 2.0f * (float)M_PI / steps;
-        d->setPixel(cx + (int16_t)lroundf(cosf(a) * r), cy + (int16_t)lroundf(sinf(a) * r));
+        const int16_t px = cx + (int16_t)lroundf(cosf(a) * r), py = cy + (int16_t)lroundf(sinf(a) * r);
+        if (py < cy - r + 6 && abs(px - cx) < 6)
+            continue; // room for the N
+        d->setPixel(px, py);
     }
-    d->drawLine(cx, cy - r - 2, cx, cy - r + 2);
     d->setFont(ArialMT_Plain_10);
-    d->setTextAlignment(TEXT_ALIGN_LEFT);
-    d->drawString(cx + 3, cy - r - 4, "N");
+    d->setTextAlignment(TEXT_ALIGN_CENTER);
+    d->drawString(cx + 1, cy - r - 6, "N");
 
     const float a = bearingDeg * (float)M_PI / 180.0f;
-    const float len = r - 3;
+    const float len = r - 4;
     const int16_t tx = cx + (int16_t)lroundf(sinf(a) * len), ty = cy - (int16_t)lroundf(cosf(a) * len);
     d->drawLine(cx, cy, tx, ty);
     for (float side : {150.0f, -150.0f}) {
@@ -163,14 +286,238 @@ void compass(OLEDDisplay *d, int16_t cx, int16_t cy, int16_t r, float bearingDeg
     d->fillCircle(cx, cy, 1);
 }
 
-// ---------- the yellow strip ----------
+void drawCentered2(OLEDDisplay *d, int16_t x, int16_t y, const char *a, const char *b)
+{
+    d->setFont(ArialMT_Plain_10);
+    d->setTextAlignment(TEXT_ALIGN_CENTER);
+    d->drawString(x + W / 2, y + 24, a);
+    if (b)
+        d->drawString(x + W / 2, y + 38, b);
+}
 
-void drawStrip(OLEDDisplay *d, int16_t x, int16_t y)
+void banner(const char *text)
+{
+    screen->showSimpleBanner(text, 1500);
+}
+
+// ======================================================================= data models
+
+/// A conversation: one channel, or the direct messages with one node.
+struct Conv {
+    bool dm;
+    uint32_t peer; // node, for a DM
+    uint8_t chan;  // channel, for a channel
+    size_t lastIndex;
+    uint16_t count;
+};
+std::vector<Conv> convs;
+
+bool belongs(const StoredMessage &m, const Conv &c)
+{
+    if (c.dm) {
+        if (m.type != MessageType::DM_TO_US)
+            return false;
+        const uint32_t peer = (m.sender == nodeDB->getNodeNum()) ? m.dest : m.sender;
+        return peer == c.peer;
+    }
+    return m.type == MessageType::BROADCAST && m.channelIndex == c.chan;
+}
+
+void buildConvs()
+{
+    convs.clear();
+    const auto &msgs = messageStore.getMessages();
+    for (size_t i = 0; i < msgs.size(); i++) {
+        const StoredMessage &m = msgs[i];
+        if (!messageStore.isMessageVisible(m))
+            continue;
+        Conv key{m.type == MessageType::DM_TO_US, 0, m.channelIndex, i, 1};
+        if (key.dm)
+            key.peer = (m.sender == nodeDB->getNodeNum()) ? m.dest : m.sender;
+        bool found = false;
+        for (auto &c : convs)
+            if (belongs(m, c)) {
+                c.lastIndex = i;
+                c.count++;
+                found = true;
+                break;
+            }
+        if (!found)
+            convs.push_back(key);
+    }
+    std::sort(convs.begin(), convs.end(), [](const Conv &a, const Conv &b) { return a.lastIndex > b.lastIndex; });
+}
+
+void convTitle(const Conv &c, char *out, size_t n)
+{
+    if (c.dm)
+        snprintf(out, n, "%s", nodeName(c.peer));
+    else
+        snprintf(out, n, "#%s", channels.getName(c.chan));
+}
+
+/// Messages of a conversation, oldest first.
+std::vector<const StoredMessage *> threadMessages(const Conv &c)
+{
+    std::vector<const StoredMessage *> out;
+    for (const auto &m : messageStore.getMessages())
+        if (messageStore.isMessageVisible(m) && belongs(m, c))
+            out.push_back(&m);
+    return out;
+}
+
+const StoredMessage *lastReceived()
+{
+    const auto &msgs = messageStore.getMessages();
+    const NodeNum me = nodeDB->getNodeNum();
+    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
+        if (it->sender != me && messageStore.isMessageVisible(*it))
+            return &*it;
+    return nullptr;
+}
+
+void messageText(const StoredMessage &m, char *out, size_t n)
+{
+    const size_t len = std::min<size_t>(m.textLength, n - 1);
+    memcpy(out, MessageStore::getText(m), len);
+    out[len] = '\0';
+    for (char *c = out; *c; c++)
+        if (*c == '\n' || *c == 7)
+            *c = ' ';
+}
+
+/// Nodes other than us, most recently heard first.
+std::vector<NodeNum> nodeList;
+void buildNodeList()
+{
+    nodeList.clear();
+    for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
+        const meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
+        if (n && n->num != nodeDB->getNodeNum())
+            nodeList.push_back(n->num);
+    }
+    std::sort(nodeList.begin(), nodeList.end(), [](NodeNum a, NodeNum b) {
+        const meshtastic_NodeInfoLite *na = nodeDB->getMeshNode(a), *nb = nodeDB->getMeshNode(b);
+        return (na ? na->last_heard : 0) > (nb ? nb->last_heard : 0);
+    });
+}
+
+/// Nodes with a position, closest first (needs our own position).
+void buildRadarList()
+{
+    nodeList.clear();
+    meshtastic_PositionLite me;
+    if (!ownPosition(me))
+        return;
+    std::vector<std::pair<float, NodeNum>> v;
+    for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
+        const meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
+        float m, deg;
+        if (n && n->num != nodeDB->getNodeNum() && nodeTarget(n->num, me, m, deg))
+            v.push_back({m, n->num});
+    }
+    std::sort(v.begin(), v.end());
+    for (auto &e : v)
+        nodeList.push_back(e.second);
+}
+
+NodeNum closestNode(const meshtastic_PositionLite &me)
+{
+    NodeNum best = 0;
+    float bestM = 0;
+    for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
+        const meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
+        float m, deg;
+        if (n && n->num != nodeDB->getNodeNum() && nodeTarget(n->num, me, m, deg) && (!best || m < bestM)) {
+            best = n->num;
+            bestM = m;
+        }
+    }
+    return best;
+}
+
+/// Live waypoints with a position.
+std::vector<const meshtastic_Waypoint *> waypointList()
+{
+    std::vector<const meshtastic_Waypoint *> out;
+    for (const auto &e : waypointStore.getWaypoints())
+        if (!WaypointStore::isExpired(e) && e.waypoint.has_latitude_i && e.waypoint.has_longitude_i)
+            out.push_back(&e.waypoint);
+    return out;
+}
+
+const meshtastic_Waypoint *currentWaypoint()
+{
+    const auto list = waypointList();
+    if (list.empty())
+        return nullptr;
+    for (auto *w : list)
+        if (w->id == waypointTarget)
+            return w;
+    return list.back(); // the newest
+}
+
+// ======================================================================= actions
+
+void sendText(NodeNum dest, uint8_t chan, const char *text)
+{
+    meshtastic_MeshPacket *p = router->allocForSending();
+    if (!p)
+        return;
+    p->to = dest;
+    p->channel = chan;
+    p->want_ack = true;
+    p->decoded.portnum = meshtastic_PortNum_TEXT_MESSAGE_APP;
+    p->decoded.dest = dest;
+    if (dest != NODENUM_BROADCAST) {
+        const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(dest);
+        if (n && nodeInfoLiteHasUser(n) && n->public_key.size == 32) {
+            p->pki_encrypted = true;
+            p->channel = 0;
+        }
+    }
+    const size_t len = std::min<size_t>(strlen(text), sizeof(p->decoded.payload.bytes));
+    memcpy(p->decoded.payload.bytes, text, len);
+    p->decoded.payload.size = len;
+
+    // keep our own copy, as the stock compose screen does
+    StoredMessage sm;
+    const uint32_t now = getValidTime(RTCQuality::RTCQualityDevice, true);
+    sm.timestamp = now ? now : Time::getUptimeSecs();
+    sm.isBootRelative = (now == 0);
+    sm.sender = nodeDB->getNodeNum();
+    sm.channelIndex = chan;
+    const size_t storeLen = strnlen(text, MAX_MESSAGE_SIZE - 1);
+    sm.textOffset = MessageStore::storeText(text, storeLen);
+    sm.textLength = storeLen;
+    sm.dest = dest;
+    sm.type = (dest == NODENUM_BROADCAST) ? MessageType::BROADCAST : MessageType::DM_TO_US;
+    sm.ackStatus = AckStatus::NONE;
+
+    service->sendToMesh(p, RX_SRC_LOCAL, true);
+    messageStore.addLiveMessage(std::move(sm));
+    seenMessages = messageStore.getMessages().size();
+    banner("Enviado");
+}
+
+void saveUiConfig()
+{
+    nodeDB->saveProto("/prefs/uiconfig.proto", meshtastic_DeviceUIConfig_size, &meshtastic_DeviceUIConfig_msg, &uiconfig);
+}
+
+const char *brightnessName()
+{
+    return uiconfig.screen_brightness >= 200 ? "Alto" : uiconfig.screen_brightness >= 100 ? "Medio" : "Bajo";
+}
+
+// ======================================================================= strip and lists
+
+/// Yellow strip of a face: title, unread envelope, battery and the face marks.
+void drawFaceStrip(OLEDDisplay *d, int16_t x, int16_t y)
 {
     d->setFont(ArialMT_Plain_10);
     int16_t right = x + W;
 
-    // battery: outline, tip and fill, then the percentage
     if (powerStatus && powerStatus->getHasBattery()) {
         const uint8_t pct = powerStatus->getBatteryChargePercent();
         const int16_t bx = right - 11, by = y + 3;
@@ -188,7 +535,6 @@ void drawStrip(OLEDDisplay *d, int16_t x, int16_t y)
         right -= d->getStringWidth("USB") + 3;
     }
 
-    // envelope when there is something unread
     if (graphics::hasUnreadMessage) {
         const int16_t ex = right - 10, ey = y + 3;
         d->drawRect(ex, ey, 9, 7);
@@ -202,7 +548,6 @@ void drawStrip(OLEDDisplay *d, int16_t x, int16_t y)
     d->setTextAlignment(TEXT_ALIGN_LEFT);
     d->drawString(x, y, title);
 
-    // which face we are on: one long mark among short ones
     const int16_t gap = 5, total = (FACE_COUNT - 1) * gap + 6, x0 = x + W / 2 - total / 2;
     for (uint8_t k = 0; k < FACE_COUNT; k++) {
         const int16_t px = x0 + k * gap + (k > face ? 4 : 0);
@@ -210,7 +555,67 @@ void drawStrip(OLEDDisplay *d, int16_t x, int16_t y)
     }
 }
 
-// ---------- faces ----------
+/// Yellow strip inside a face: title on the left, position (n/N) on the right.
+void drawInsideStrip(OLEDDisplay *d, int16_t x, int16_t y, const char *title, int pos, int count)
+{
+    d->setFont(ArialMT_Plain_10);
+    char right[12] = "";
+    if (count > 0)
+        snprintf(right, sizeof(right), "%d/%d", pos + 1, count);
+    d->setTextAlignment(TEXT_ALIGN_RIGHT);
+    d->drawString(x + W, y, right);
+    char t[32];
+    fitText(d, title, t, sizeof(t), W - d->getStringWidth(right) - 6);
+    d->setTextAlignment(TEXT_ALIGN_LEFT);
+    d->drawString(x, y, t);
+}
+
+/// Fills the left and right text of row i.
+typedef void (*RowFn)(int i, char *left, char *right);
+
+void drawList(OLEDDisplay *d, int16_t x, int16_t y, Level &lv, int count, RowFn row, int16_t y0 = BLUE_TOP, int visible = 4)
+{
+    if (count == 0)
+        return;
+    lv.sel = std::max<int16_t>(0, std::min<int16_t>(lv.sel, count - 1));
+    if (lv.sel < lv.top)
+        lv.top = lv.sel;
+    if (lv.sel >= lv.top + visible)
+        lv.top = lv.sel - visible + 1;
+    const bool bar = count > visible;
+    const int16_t rightEdge = x + (bar ? W - 4 : W);
+    d->setFont(ArialMT_Plain_10);
+    for (int r = 0; r < visible; r++) {
+        const int i = lv.top + r;
+        if (i >= count)
+            break;
+        const int16_t ry = y + y0 + r * ROW_H;
+        const bool sel = (i == lv.sel);
+        char left[48] = "", rightText[24] = "";
+        row(i, left, rightText);
+        if (sel) {
+            d->fillRect(x, ry, rightEdge - x, ROW_H);
+            d->setColor(BLACK);
+        }
+        d->setTextAlignment(TEXT_ALIGN_RIGHT);
+        d->drawString(rightEdge - 2, ry - 1, rightText);
+        char fitted[48];
+        fitText(d, left, fitted, sizeof(fitted), rightEdge - x - 6 - (rightText[0] ? d->getStringWidth(rightText) + 4 : 0));
+        d->setTextAlignment(TEXT_ALIGN_LEFT);
+        d->drawString(x + 2, ry - 1, fitted);
+        d->setColor(WHITE);
+    }
+    if (bar) {
+        const int16_t top = y + y0, h = visible * ROW_H;
+        for (int16_t j = 0; j < h; j += 2)
+            d->setPixel(x + W - 2, top + j);
+        const int16_t th = std::max<int16_t>(4, h * visible / count);
+        const int16_t ty = top + (h - th) * lv.top / std::max(1, count - visible);
+        d->fillRect(x + W - 3, ty, 3, th);
+    }
+}
+
+// ======================================================================= faces
 
 void drawInicio(OLEDDisplay *d, int16_t x, int16_t y)
 {
@@ -235,73 +640,33 @@ void drawInicio(OLEDDisplay *d, int16_t x, int16_t y)
     d->drawString(x + W / 2, y + 49, buf);
 }
 
-const StoredMessage *lastReceived()
-{
-    const auto &msgs = messageStore.getMessages();
-    const NodeNum me = nodeDB->getNodeNum();
-    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
-        if (it->sender != me && messageStore.isMessageVisible(*it))
-            return &*it;
-    return nullptr;
-}
-
 void drawMensajes(OLEDDisplay *d, int16_t x, int16_t y)
 {
     d->setFont(ArialMT_Plain_10);
     const StoredMessage *m = lastReceived();
-    if (!m) {
-        d->setTextAlignment(TEXT_ALIGN_CENTER);
-        d->drawString(x + W / 2, y + 30, "Sin mensajes");
-        return;
-    }
+    if (!m)
+        return drawCentered2(d, x, y, "Sin mensajes", "Pulsá para escribir");
 
-    char ago[12], who[40];
-    const uint32_t now = m->isBootRelative ? Time::getUptimeSecs() : getValidTime(RTCQuality::RTCQualityDevice);
-    agoText(now > m->timestamp ? now - m->timestamp : 0, ago, sizeof(ago));
+    char ago[12], who[40], text[MAX_MESSAGE_SIZE + 1], lines[2][64];
+    agoText(messageAge(*m), ago, sizeof(ago));
     d->setTextAlignment(TEXT_ALIGN_RIGHT);
-    d->drawString(x + W, y + BLUE_TOP, ago);
-    fitText(d, nodeName(nodeDB->getMeshNode(m->sender)), who, sizeof(who), W - d->getStringWidth(ago) - 6);
+    d->drawString(x + W, y + BLUE_TOP - 1, ago);
+    fitText(d, nodeName(m->sender), who, sizeof(who), W - d->getStringWidth(ago) - 6);
     d->setTextAlignment(TEXT_ALIGN_LEFT);
-    d->drawString(x, y + BLUE_TOP, who);
+    d->drawString(x, y + BLUE_TOP - 1, who);
 
-    // the text, wrapped on two lines, the second cut with "."
-    char text[MAX_MESSAGE_SIZE + 1];
-    const size_t len = std::min<size_t>(m->textLength, MAX_MESSAGE_SIZE);
-    memcpy(text, MessageStore::getText(*m), len);
-    text[len] = '\0';
-    for (char *c = text; *c; c++)
-        if (*c == '\n')
-            *c = ' ';
-    size_t cut = 0, lastSpace = 0;
-    char line[MAX_MESSAGE_SIZE + 1];
-    for (size_t i = 0; i <= len; i++) {
-        if (text[i] == ' ' || text[i] == '\0') {
-            memcpy(line, text, i);
-            line[i] = '\0';
-            if (d->getStringWidth(line) > W - 1)
-                break;
-            lastSpace = i;
-        }
-    }
-    cut = lastSpace ? lastSpace : std::min<size_t>(len, 20);
-    memcpy(line, text, cut);
-    line[cut] = '\0';
-    d->drawString(x, y + 28, line);
-    const char *rest = text + cut;
-    while (*rest == ' ')
-        rest++;
-    if (*rest) {
-        fitText(d, rest, line, sizeof(line), W - 1);
-        d->drawString(x, y + 39, line);
-    }
+    messageText(*m, text, sizeof(text));
+    const int n = wrapText(d, text, lines, 2, W - 1);
+    for (int i = 0; i < n; i++)
+        d->drawString(x, y + 27 + i * 11, lines[i]);
 
-    dottedLine(d, x, y + 52);
+    dottedLine(d, x, y + 51);
     char where[32];
     if (m->type == MessageType::DM_TO_US)
         snprintf(where, sizeof(where), "Directo");
     else
         snprintf(where, sizeof(where), "#%s", channels.getName(m->channelIndex));
-    d->drawString(x, y + 53, where);
+    d->drawString(x, y + 52, where);
     if (graphics::hasUnreadMessage)
         tag(d, x + W, y + 52, "NUEVO");
 }
@@ -323,14 +688,13 @@ void drawNodos(OLEDDisplay *d, int16_t x, int16_t y)
     snprintf(buf, sizeof(buf), "de %u", (unsigned)total);
     d->drawString(tx, y + 30, buf);
 
-    // the node heard last
     const meshtastic_NodeInfoLite *last = nullptr;
     for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
         const meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
         if (n && n->num != nodeDB->getNodeNum() && n->last_heard && (!last || n->last_heard > last->last_heard))
             last = n;
     }
-    dottedLine(d, x, y + 47);
+    dottedLine(d, x, y + 48);
     if (!last)
         return;
     char ago[12], who[40];
@@ -342,35 +706,26 @@ void drawNodos(OLEDDisplay *d, int16_t x, int16_t y)
     d->drawString(x, y + 50, who);
 }
 
-/// Compass on the left, name, distance and heading on the right.
+/// Compass on the left; name, distance, heading and a note on the right.
 void drawTarget(OLEDDisplay *d, int16_t x, int16_t y, const char *name, float meters, float bearingDeg, const char *note)
 {
-    compass(d, x + 23, y + 40, 20, bearingDeg);
+    compass(d, x + 23, y + 41, 20, bearingDeg);
     const int16_t cx = x + 50, cw = W - 50;
     char buf[40];
     d->setFont(ArialMT_Plain_10);
     d->setTextAlignment(TEXT_ALIGN_LEFT);
     fitText(d, name, buf, sizeof(buf), cw);
-    d->drawString(cx, y + BLUE_TOP, buf);
+    d->drawString(cx, y + BLUE_TOP - 1, buf);
     distanceText(meters, buf, sizeof(buf));
     d->setFont(ArialMT_Plain_16);
-    d->drawString(cx, y + 28, buf);
+    d->drawString(cx, y + 27, buf);
     d->setFont(ArialMT_Plain_10);
     snprintf(buf, sizeof(buf), "%d° %s", (int)lroundf(bearingDeg), rumbo(bearingDeg));
-    d->drawString(cx, y + 45, buf);
+    d->drawString(cx, y + 43, buf);
     if (note) {
         fitText(d, note, buf, sizeof(buf), cw);
-        d->drawString(cx, y + 54, buf);
+        d->drawString(cx, y + 53, buf);
     }
-}
-
-void drawCentered2(OLEDDisplay *d, int16_t x, int16_t y, const char *a, const char *b)
-{
-    d->setFont(ArialMT_Plain_10);
-    d->setTextAlignment(TEXT_ALIGN_CENTER);
-    d->drawString(x + W / 2, y + 24, a);
-    if (b)
-        d->drawString(x + W / 2, y + 38, b);
 }
 
 void drawRadar(OLEDDisplay *d, int16_t x, int16_t y)
@@ -379,57 +734,35 @@ void drawRadar(OLEDDisplay *d, int16_t x, int16_t y)
     if (!ownPosition(me))
         return drawCentered2(d, x, y, "Sin posición propia", "Falta GPS o el celu");
 
-    const meshtastic_NodeInfoLite *best = nullptr;
-    float bestM = 0;
-    meshtastic_PositionLite bestPos;
-    for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
-        const meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
-        meshtastic_PositionLite p;
-        if (!n || n->num == nodeDB->getNodeNum() || !nodeDB->hasValidPosition(n) || !nodeDB->copyNodePosition(n->num, p))
-            continue;
-        const float m = GeoCoord::latLongToMeter(DegD(me.latitude_i), DegD(me.longitude_i), DegD(p.latitude_i),
-                                                 DegD(p.longitude_i));
-        if (!best || m < bestM) {
-            best = n;
-            bestM = m;
-            bestPos = p;
-        }
+    NodeNum target = radarTarget;
+    float m, deg;
+    if (!target || !nodeTarget(target, me, m, deg)) {
+        target = closestNode(me);
+        if (!target || !nodeTarget(target, me, m, deg))
+            return drawCentered2(d, x, y, "Ningún nodo", "con posición");
     }
-    if (!best)
-        return drawCentered2(d, x, y, "Ningún nodo", "con posición");
-
-    float brg = GeoCoord::bearing(DegD(me.latitude_i), DegD(me.longitude_i), DegD(bestPos.latitude_i),
-                                  DegD(bestPos.longitude_i)) *
-                180.0f / (float)M_PI;
-    if (brg < 0)
-        brg += 360.0f;
-    char ago[12], note[24];
-    agoText(sinceLastSeen(best), ago, sizeof(ago));
-    snprintf(note, sizeof(note), "más cerca · %s", ago);
-    drawTarget(d, x, y, nodeName(best), bestM, brg, note);
+    char note[24];
+    if (target == radarTarget) {
+        char ago[12];
+        agoText(sinceLastSeen(nodeDB->getMeshNode(target)), ago, sizeof(ago));
+        snprintf(note, sizeof(note), "hace %s", ago);
+    } else {
+        snprintf(note, sizeof(note), "el más cercano");
+    }
+    drawTarget(d, x, y, nodeName(target), m, deg, note);
 }
 
 void drawWaypoints(OLEDDisplay *d, int16_t x, int16_t y)
 {
-    const meshtastic_Waypoint *wp = nullptr;
-    for (const auto &e : waypointStore.getWaypoints())
-        if (!WaypointStore::isExpired(e) && e.waypoint.has_latitude_i && e.waypoint.has_longitude_i)
-            wp = &e.waypoint; // the newest one wins
+    const meshtastic_Waypoint *wp = currentWaypoint();
     if (!wp)
         return drawCentered2(d, x, y, "Sin waypoints", "Llegan desde la app");
-
     meshtastic_PositionLite me;
     if (!ownPosition(me))
         return drawCentered2(d, x, y, wp->name[0] ? wp->name : "Waypoint", "Sin posición propia");
-
-    const float m =
-        GeoCoord::latLongToMeter(DegD(me.latitude_i), DegD(me.longitude_i), DegD(wp->latitude_i), DegD(wp->longitude_i));
-    float brg =
-        GeoCoord::bearing(DegD(me.latitude_i), DegD(me.longitude_i), DegD(wp->latitude_i), DegD(wp->longitude_i)) * 180.0f /
-        (float)M_PI;
-    if (brg < 0)
-        brg += 360.0f;
-    drawTarget(d, x, y, wp->name[0] ? wp->name : "Waypoint", m, brg, nullptr);
+    float m, deg;
+    measure(me, wp->latitude_i, wp->longitude_i, m, deg);
+    drawTarget(d, x, y, wp->name[0] ? wp->name : "Waypoint", m, deg, nullptr);
 }
 
 void drawGps(OLEDDisplay *d, int16_t x, int16_t y)
@@ -448,7 +781,7 @@ void drawGps(OLEDDisplay *d, int16_t x, int16_t y)
     d->setFont(ArialMT_Plain_10);
     d->drawString(tx, y + 19, "satélites");
     d->drawString(tx, y + 30, gpsStatus->getHasLock() ? "con posición" : "sin posición");
-    dottedLine(d, x, y + 47);
+    dottedLine(d, x, y + 48);
     if (gpsStatus->getHasLock()) {
         snprintf(buf, sizeof(buf), "Altura %ld m", (long)gpsStatus->getAltitude());
         d->drawString(x, y + 50, buf);
@@ -485,14 +818,416 @@ void drawEquipo(OLEDDisplay *d, int16_t x, int16_t y)
     }
 }
 
+void drawFace(OLEDDisplay *d, int16_t x, int16_t y)
+{
+    drawFaceStrip(d, x, y);
+    switch (face) {
+    case INICIO:
+        return drawInicio(d, x, y);
+    case MENSAJES:
+        return drawMensajes(d, x, y);
+    case NODOS:
+        return drawNodos(d, x, y);
+    case RADAR:
+        return drawRadar(d, x, y);
+    case WAYPOINTS:
+        return drawWaypoints(d, x, y);
+    case GPS_FACE:
+        return drawGps(d, x, y);
+    default:
+        return drawEquipo(d, x, y);
+    }
+}
+
+// ======================================================================= inside screens
+
+void rowConv(int i, char *l, char *r)
+{
+    const Conv &c = convs[i];
+    convTitle(c, l, 48);
+    agoText(messageAge(messageStore.getMessages()[c.lastIndex]), r, 24);
+}
+
+void drawConvs(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    buildConvs();
+    drawInsideStrip(d, x, y, "Mensajes", lv.sel, convs.size() + 1);
+    // the first row writes to the main channel
+    static const auto row = [](int i, char *l, char *r) {
+        if (i == 0) {
+            snprintf(l, 48, "Escribir a #%s", channels.getName(0));
+            return;
+        }
+        rowConv(i - 1, l, r);
+    };
+    drawList(d, x, y, lv, convs.size() + 1, row);
+}
+
+void drawThread(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    buildConvs();
+    if (lv.arg >= convs.size())
+        return pop();
+    const Conv &c = convs[lv.arg];
+    const auto msgs = threadMessages(c);
+    if (msgs.empty())
+        return pop();
+    lv.sel = std::max<int16_t>(0, std::min<int16_t>(lv.sel, msgs.size() - 1));
+    char title[40];
+    convTitle(c, title, sizeof(title));
+    drawInsideStrip(d, x, y, title, lv.sel, msgs.size());
+
+    const StoredMessage &m = *msgs[lv.sel];
+    char ago[12], who[40], text[MAX_MESSAGE_SIZE + 1], lines[3][64];
+    d->setFont(ArialMT_Plain_10);
+    agoText(messageAge(m), ago, sizeof(ago));
+    const bool mine = m.sender == nodeDB->getNodeNum();
+    if (mine && m.ackStatus == AckStatus::ACKED)
+        snprintf(ago + strlen(ago), sizeof(ago) - strlen(ago), " ok");
+    d->setTextAlignment(TEXT_ALIGN_RIGHT);
+    d->drawString(x + W, y + BLUE_TOP - 1, ago);
+    fitText(d, mine ? "Yo" : nodeName(m.sender), who, sizeof(who), W - d->getStringWidth(ago) - 6);
+    d->setTextAlignment(TEXT_ALIGN_LEFT);
+    d->drawString(x, y + BLUE_TOP - 1, who);
+    dottedLine(d, x, y + 28);
+    messageText(m, text, sizeof(text));
+    const int n = wrapText(d, text, lines, 3, W - 1);
+    for (int i = 0; i < n; i++)
+        d->drawString(x, y + 29 + i * 11, lines[i]);
+}
+
+void drawReply(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    char title[40];
+    if (lv.arg == NODENUM_BROADCAST)
+        snprintf(title, sizeof(title), "A #%s", channels.getName(lv.chan));
+    else
+        snprintf(title, sizeof(title), "A %s", nodeName(lv.arg));
+    drawInsideStrip(d, x, y, title, lv.sel, QUICK_COUNT);
+    static const auto row = [](int i, char *l, char *) { snprintf(l, 48, "%s", QUICK[i]); };
+    drawList(d, x, y, lv, QUICK_COUNT, row);
+}
+
+void rowNode(int i, char *l, char *r)
+{
+    const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(nodeList[i]);
+    snprintf(l, 48, "%s", nodeName(n));
+    char ago[12];
+    agoText(n ? sinceLastSeen(n) : 0, ago, sizeof(ago));
+    if (n && n->has_hops_away && n->hops_away > 0)
+        snprintf(r, 24, "%us %s", n->hops_away, ago);
+    else
+        snprintf(r, 24, "d %s", ago);
+}
+
+void drawNodes(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    drawInsideStrip(d, x, y, "Nodos", lv.sel, nodeList.size());
+    if (nodeList.empty())
+        return drawCentered2(d, x, y, "Todavía no", "escuchamos nodos");
+    drawList(d, x, y, lv, nodeList.size(), rowNode);
+}
+
+NodeNum cardNode; // the node of the open card, for its rows
+void rowNodeAction(int i, char *l, char *r)
+{
+    snprintf(l, 48, "%s", NODE_ACTIONS[i]);
+    if (i == 3)
+        snprintf(r, 24, "%s", nodeDB->isFavorite(cardNode) ? "Sí" : "No");
+}
+
+void drawNode(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    cardNode = lv.arg;
+    const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(cardNode);
+    if (!n)
+        return pop();
+    char buf[48], ago[12];
+    agoText(sinceLastSeen(n), ago, sizeof(ago));
+    snprintf(buf, sizeof(buf), "%s", nodeName(n));
+    drawInsideStrip(d, x, y, buf, -1, 0);
+    d->setFont(ArialMT_Plain_10);
+
+    // line 1: where it is and when we heard it
+    meshtastic_PositionLite me;
+    float m, deg;
+    if (ownPosition(me) && nodeTarget(cardNode, me, m, deg)) {
+        char dist[16];
+        distanceText(m, dist, sizeof(dist));
+        snprintf(buf, sizeof(buf), "%s al %s", dist, rumbo(deg));
+    } else {
+        snprintf(buf, sizeof(buf), "sin posición");
+    }
+    d->setTextAlignment(TEXT_ALIGN_LEFT);
+    d->drawString(x, y + BLUE_TOP - 1, buf);
+    snprintf(buf, sizeof(buf), "hace %s", ago);
+    d->setTextAlignment(TEXT_ALIGN_RIGHT);
+    d->drawString(x + W, y + BLUE_TOP - 1, buf);
+
+    // line 2: how it reaches us
+    if (n->has_hops_away && n->hops_away > 0)
+        snprintf(buf, sizeof(buf), "%u saltos", n->hops_away);
+    else
+        snprintf(buf, sizeof(buf), "directo · SNR %.1f dB", n->snr);
+    commaDecimal(buf);
+    d->setTextAlignment(TEXT_ALIGN_LEFT);
+    d->drawString(x, y + 26, buf);
+
+    dottedLine(d, x, y + 39);
+    drawList(d, x, y, lv, NODE_ACTION_COUNT, rowNodeAction, 40, 2);
+}
+
+void rowRadarPick(int i, char *l, char *r)
+{
+    if (i == 0) {
+        snprintf(l, 48, "El más cercano");
+        return;
+    }
+    snprintf(l, 48, "%s", nodeName(nodeList[i - 1]));
+    meshtastic_PositionLite me;
+    float m, deg;
+    if (ownPosition(me) && nodeTarget(nodeList[i - 1], me, m, deg))
+        distanceText(m, r, 24);
+}
+
+void drawRadarPick(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    drawInsideStrip(d, x, y, "Radar a...", lv.sel, nodeList.size() + 1);
+    drawList(d, x, y, lv, nodeList.size() + 1, rowRadarPick);
+}
+
+void rowWaypoint(int i, char *l, char *r)
+{
+    if (i == 0) {
+        snprintf(l, 48, "El más nuevo");
+        return;
+    }
+    const auto list = waypointList();
+    if (i - 1 >= (int)list.size())
+        return;
+    const meshtastic_Waypoint *w = list[list.size() - i]; // newest first
+    snprintf(l, 48, "%s", w->name[0] ? w->name : "Waypoint");
+    meshtastic_PositionLite me;
+    float m, deg;
+    if (ownPosition(me)) {
+        measure(me, w->latitude_i, w->longitude_i, m, deg);
+        distanceText(m, r, 24);
+    }
+}
+
+void drawWaypointPick(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    const int count = waypointList().size() + 1;
+    drawInsideStrip(d, x, y, "Waypoints", lv.sel, count);
+    drawList(d, x, y, lv, count, rowWaypoint);
+}
+
+void rowGps(int i, char *l, char *r)
+{
+    if (i == 0) {
+        snprintf(l, 48, "GPS");
+        snprintf(r, 24, "%s",
+                 config.position.gps_mode == meshtastic_Config_PositionConfig_GpsMode_ENABLED ? "Prendido" : "Apagado");
+    } else {
+        snprintf(l, 48, "Mandar mi posición");
+    }
+}
+
+void drawGpsOpts(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    drawInsideStrip(d, x, y, "GPS", lv.sel, 2);
+    drawList(d, x, y, lv, 2, rowGps);
+}
+
+void rowEquipo(int i, char *l, char *r)
+{
+    snprintf(l, 48, "%s", EQUIPO_ROWS[i]);
+    if (i == 0)
+        snprintf(r, 24, "%s", brightnessName());
+    else if (i == 1)
+        snprintf(r, 24, "%s", config.bluetooth.enabled ? "Sí" : "No");
+}
+
+void drawEquipoOpts(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    drawInsideStrip(d, x, y, "Equipo", lv.sel, EQUIPO_COUNT);
+    drawList(d, x, y, lv, EQUIPO_COUNT, rowEquipo);
+}
+
+void drawConfirmOff(OLEDDisplay *d, int16_t x, int16_t y, Level &lv)
+{
+    drawInsideStrip(d, x, y, "Apagar", -1, 0);
+    d->setFont(ArialMT_Plain_10);
+    d->setTextAlignment(TEXT_ALIGN_LEFT);
+    d->drawString(x, y + BLUE_TOP, "¿Apagar el equipo?");
+    dottedLine(d, x, y + 39);
+    static const auto row = [](int i, char *l, char *) { snprintf(l, 48, "%s", i == 0 ? "No, volver" : "Sí, apagar"); };
+    drawList(d, x, y, lv, 2, row, 40, 2);
+}
+
+// ======================================================================= presses
+
+void pressFace()
+{
+    switch (face) {
+    case INICIO:
+        push(REPLY, 0, NODENUM_BROADCAST, 0);
+        break;
+    case MENSAJES:
+        graphics::hasUnreadMessage = false;
+        buildConvs();
+        push(CONVS, convs.empty() ? 0 : 1);
+        break;
+    case NODOS:
+        buildNodeList();
+        push(NODES);
+        break;
+    case RADAR:
+        buildRadarList();
+        push(RADAR_PICK);
+        break;
+    case WAYPOINTS:
+        push(WPT_PICK);
+        break;
+    case GPS_FACE:
+        push(GPS_OPTS);
+        break;
+    default:
+        push(EQUIPO_OPTS);
+        break;
+    }
+}
+
+void pressInside(Level &lv)
+{
+    switch (lv.kind) {
+    case CONVS:
+        if (lv.sel == 0)
+            push(REPLY, 0, NODENUM_BROADCAST, 0);
+        else if (lv.sel - 1 < (int)convs.size())
+            push(THREAD, threadMessages(convs[lv.sel - 1]).size() - 1, lv.sel - 1);
+        break;
+    case THREAD: {
+        if (lv.arg >= convs.size())
+            break;
+        const Conv &c = convs[lv.arg];
+        push(REPLY, 0, c.dm ? c.peer : NODENUM_BROADCAST, c.dm ? 0 : c.chan);
+        break;
+    }
+    case REPLY:
+        if (lv.sel == QUICK_COUNT - 1) {
+            // free text goes through the stock on-screen keyboard
+            const NodeNum dest = lv.arg;
+            const uint8_t chan = lv.chan;
+            pop();
+            if (cannedMessageModule)
+                cannedMessageModule->LaunchFreetextWithDestination(dest, chan);
+        } else {
+            sendText(lv.arg, lv.chan, QUICK[lv.sel]);
+            pop();
+        }
+        break;
+    case NODES:
+        if (lv.sel < (int)nodeList.size())
+            push(NODE, 0, nodeList[lv.sel]);
+        break;
+    case NODE:
+        switch (lv.sel) {
+        case 0: {
+            const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(lv.arg);
+            push(REPLY, 0, lv.arg, n ? n->channel : 0);
+            break;
+        }
+        case 1:
+            if (traceRouteModule)
+                traceRouteModule->launch(lv.arg);
+            break;
+        case 2:
+            radarTarget = lv.arg;
+            depth = 0;
+            face = RADAR;
+            break;
+        default:
+            nodeDB->set_favorite(!nodeDB->isFavorite(lv.arg), lv.arg);
+            break;
+        }
+        break;
+    case RADAR_PICK:
+        radarTarget = (lv.sel == 0 || lv.sel - 1 >= (int)nodeList.size()) ? 0 : nodeList[lv.sel - 1];
+        pop();
+        break;
+    case WPT_PICK: {
+        const auto list = waypointList();
+        waypointTarget = (lv.sel == 0 || lv.sel - 1 >= (int)list.size()) ? 0 : list[list.size() - lv.sel]->id;
+        pop();
+        break;
+    }
+    case GPS_OPTS:
+        if (lv.sel == 0) {
+            if (!gps)
+                break;
+            const bool on = config.position.gps_mode != meshtastic_Config_PositionConfig_GpsMode_ENABLED;
+            config.position.gps_mode =
+                on ? meshtastic_Config_PositionConfig_GpsMode_ENABLED : meshtastic_Config_PositionConfig_GpsMode_DISABLED;
+            if (on)
+                gps->enable();
+            else
+                gps->disable();
+            service->reloadConfig(SEGMENT_CONFIG);
+        } else if (positionModule) {
+            positionModule->sendOurPosition();
+            banner("Posición enviada");
+        }
+        break;
+    case EQUIPO_OPTS:
+        switch (lv.sel) {
+        case 0:
+            uiconfig.screen_brightness =
+                uiconfig.screen_brightness >= 200 ? 40 : uiconfig.screen_brightness >= 100 ? 255 : 128; // Alto>Bajo>Medio>Alto
+            screen->getDisplayDevice()->setBrightness(uiconfig.screen_brightness);
+            saveUiConfig();
+            break;
+        case 1:
+            config.bluetooth.enabled = !config.bluetooth.enabled;
+            nodeDB->saveToDisk(SEGMENT_CONFIG);
+            banner("Reiniciando...");
+            rebootAtMsec = Time::timerEndsAtMillis(DEFAULT_REBOOT_SECONDS * 1000);
+            break;
+        case 2:
+            graphics::menuHandler::systemBaseMenu();
+            break;
+        case 3:
+            banner("Reiniciando...");
+            rebootAtMsec = Time::timerEndsAtMillis(DEFAULT_REBOOT_SECONDS * 1000);
+            break;
+        default:
+            push(CONFIRM_OFF);
+            break;
+        }
+        break;
+    case CONFIRM_OFF:
+        if (lv.sel == 1) {
+            InputEvent e = {.inputEvent = (input_broker_event)INPUT_BROKER_SHUTDOWN, .kbchar = 0, .touchX = 0, .touchY = 0};
+            inputBroker->injectInputEvent(&e);
+        } else {
+            pop();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 } // namespace
+
+// ======================================================================= entry points
 
 void drawFaces(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16_t y)
 {
     (void)state;
-    // a message that just arrived brings its face forward
+    // a message that just arrived brings its face forward, when we are not inside a face
     const size_t count = messageStore.getMessages().size();
-    if (count > seenMessages) {
+    if (count > seenMessages && depth == 0) {
         const StoredMessage *m = lastReceived();
         if (m && &messageStore.getMessages().back() == m)
             face = MENSAJES;
@@ -501,69 +1236,64 @@ void drawFaces(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16
 
     display->clear();
     display->setColor(WHITE);
-    drawStrip(display, x, y);
-    switch (face) {
-    case INICIO:
-        drawInicio(display, x, y);
-        break;
-    case MENSAJES:
-        drawMensajes(display, x, y);
-        break;
-    case NODOS:
-        drawNodos(display, x, y);
-        break;
-    case RADAR:
-        drawRadar(display, x, y);
-        break;
-    case WAYPOINTS:
-        drawWaypoints(display, x, y);
-        break;
-    case GPS_FACE:
-        drawGps(display, x, y);
-        break;
-    default:
-        drawEquipo(display, x, y);
-        break;
+    Level &lv = cur();
+    switch (lv.kind) {
+    case FACES:
+        return drawFace(display, x, y);
+    case CONVS:
+        return drawConvs(display, x, y, lv);
+    case THREAD:
+        return drawThread(display, x, y, lv);
+    case REPLY:
+        return drawReply(display, x, y, lv);
+    case NODES:
+        return drawNodes(display, x, y, lv);
+    case NODE:
+        return drawNode(display, x, y, lv);
+    case RADAR_PICK:
+        return drawRadarPick(display, x, y, lv);
+    case WPT_PICK:
+        return drawWaypointPick(display, x, y, lv);
+    case GPS_OPTS:
+        return drawGpsOpts(display, x, y, lv);
+    case EQUIPO_OPTS:
+        return drawEquipoOpts(display, x, y, lv);
+    case CONFIRM_OFF:
+        return drawConfirmOff(display, x, y, lv);
     }
 }
 
 bool handleFacesInput(const InputEvent *event)
 {
-    if (face == MENSAJES && event->inputEvent != INPUT_BROKER_SELECT)
-        graphics::hasUnreadMessage = false; // seen, and now leaving the face
-    switch (event->inputEvent) {
-    case INPUT_BROKER_RIGHT:
-    case INPUT_BROKER_DOWN:
-        face = (face + 1) % FACE_COUNT;
+    Level &lv = cur();
+    const bool next = event->inputEvent == INPUT_BROKER_RIGHT || event->inputEvent == INPUT_BROKER_DOWN;
+    const bool prev = event->inputEvent == INPUT_BROKER_LEFT || event->inputEvent == INPUT_BROKER_UP;
+
+    if (next || prev) {
+        if (lv.kind == FACES) {
+            if (face == MENSAJES)
+                graphics::hasUnreadMessage = false; // seen, and now leaving the face
+            face = (face + (next ? 1 : FACE_COUNT - 1)) % FACE_COUNT;
+        } else {
+            lv.sel += next ? 1 : -1; // each screen clamps it when drawing
+            if (lv.sel < 0)
+                lv.sel = 0;
+        }
         return true;
-    case INPUT_BROKER_LEFT:
-    case INPUT_BROKER_UP:
-        face = (face + FACE_COUNT - 1) % FACE_COUNT;
+    }
+    switch (event->inputEvent) {
+    case INPUT_BROKER_SELECT:
+        if (lv.kind == FACES)
+            pressFace();
+        else
+            pressInside(lv);
         return true;
     case INPUT_BROKER_SELECT_LONG:
     case INPUT_BROKER_BACK:
-        face = INICIO;
-        return true;
-    case INPUT_BROKER_SELECT:
-        // Stage 1: the faces are new, the options inside are still the stock menus for now.
-        switch (face) {
-        case INICIO:
-            graphics::menuHandler::homeBaseMenu();
-            break;
-        case MENSAJES:
-            graphics::hasUnreadMessage = false;
-            graphics::menuHandler::textMessageBaseMenu();
-            break;
-        case GPS_FACE:
-            graphics::menuHandler::positionBaseMenu();
-            break;
-        case EQUIPO:
-            graphics::menuHandler::systemBaseMenu();
-            break;
-        default:
-            screen->showSimpleBanner("Opciones: próxima etapa", 1500);
-            break;
-        }
+        if (depth > 0)
+            pop();
+        else
+            face = INICIO;
         return true;
     default:
         return false;
