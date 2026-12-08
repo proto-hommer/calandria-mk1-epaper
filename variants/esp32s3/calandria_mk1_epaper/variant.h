@@ -41,9 +41,16 @@
 // EC11 rotary encoder, soldered to the pads of the removed ES8311 codec (unused I2S lines
 // SCLK/LRCK/MCLK); audio is disabled so nothing else drives them. All active low,
 // read with the internal pull-ups. Never move these to GPIO19/20 (USB D-/D+).
+// A board wired differently can override them with build flags (-D ENCODER_PIN_A=14 ...).
+#ifndef ENCODER_PIN_A
 #define ENCODER_PIN_A 15
+#endif
+#ifndef ENCODER_PIN_B
 #define ENCODER_PIN_B 38
+#endif
+#ifndef ENCODER_PIN_PRESS
 #define ENCODER_PIN_PRESS 14
+#endif
 
 // On-screen keyboard: accumulate encoder turns and redraw only this long after the last
 // click, so the slow e-paper refreshes once per burst instead of once per key.
