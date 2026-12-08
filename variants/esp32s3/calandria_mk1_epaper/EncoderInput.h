@@ -31,8 +31,30 @@ Define ENCODER_SIM to inject events over the USB serial console without hardware
 namespace NicheGraphics::Inputs
 {
 
-// Quadrature transition table: index is (previous<<2 | current) Gray code, value is the step direction.
-static DRAM_ATTR int8_t ENC_QUAD_TABLE[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+// Full-step state machine (after Ben Buxton's rotary decoder). Rest is 0b11 (both lines pulled up); a step counts
+// only after the Gray sequence of one detent, so contact bounce on one line just moves between neighbouring states
+// and never adds a step, or one in the wrong direction. Row = state, column = (A<<1 | B); the high bits of the
+// result mark a completed step.
+enum : uint8_t {
+    ENC_START = 0,
+    ENC_CW_FINAL,
+    ENC_CW_BEGIN,
+    ENC_CW_NEXT,
+    ENC_CCW_BEGIN,
+    ENC_CCW_FINAL,
+    ENC_CCW_NEXT,
+    ENC_DIR_CW = 0x10,
+    ENC_DIR_CCW = 0x20,
+};
+static DRAM_ATTR const uint8_t ENC_STATES[7][4] = {
+    {ENC_START, ENC_CW_BEGIN, ENC_CCW_BEGIN, ENC_START},                   // START
+    {ENC_CW_NEXT, ENC_START, ENC_CW_FINAL, ENC_START | ENC_DIR_CW},        // CW_FINAL
+    {ENC_CW_NEXT, ENC_CW_BEGIN, ENC_START, ENC_START},                     // CW_BEGIN
+    {ENC_CW_NEXT, ENC_CW_BEGIN, ENC_CW_FINAL, ENC_START | ENC_DIR_CW},     // CW_NEXT (both lines seen rising at once)
+    {ENC_CCW_NEXT, ENC_START, ENC_CCW_BEGIN, ENC_START},                   // CCW_BEGIN
+    {ENC_CCW_NEXT, ENC_CCW_FINAL, ENC_START, ENC_START | ENC_DIR_CCW},     // CCW_FINAL
+    {ENC_CCW_NEXT, ENC_CCW_FINAL, ENC_CCW_BEGIN, ENC_START | ENC_DIR_CCW}, // CCW_NEXT (both lines seen rising at once)
+};
 
 class EncoderInput : protected concurrency::OSThread
 {
@@ -50,7 +72,6 @@ class EncoderInput : protected concurrency::OSThread
 
         pinMode(ENCODER_PIN_A, INPUT_PULLUP);
         pinMode(ENCODER_PIN_B, INPUT_PULLUP);
-        quadState = readQuad();
 
         attachInterrupt(digitalPinToInterrupt(ENCODER_PIN_A), isr, CHANGE);
         attachInterrupt(digitalPinToInterrupt(ENCODER_PIN_B), isr, CHANGE);
@@ -101,8 +122,7 @@ class EncoderInput : protected concurrency::OSThread
     EncoderInput() : OSThread("EncoderInput") {}
 
     InkHudNavigator *nav = nullptr;
-    uint8_t quadState = 0b11; // last (A<<1 | B); rest state is 0b11 (both pulled up)
-    int8_t quadAccum = 0;     // sub-step accumulator between detents
+    volatile uint8_t encState = ENC_START; // decoder state, touched only by the ISR
     std::atomic<int32_t> pendingSteps{0}; // written by the ISR, drained by runOnce (lock-free on S3)
 
     int8_t accumSteps = 0;    // steps waiting to be delivered (coalesced for the keyboard)
@@ -114,17 +134,12 @@ class EncoderInput : protected concurrency::OSThread
 
     void IRAM_ATTR onEdge()
     {
-        uint8_t s = readQuad();
-        quadState = ((quadState << 2) | s) & 0x0F;
-        quadAccum += ENC_QUAD_TABLE[quadState];
-        // A detent completes when we land back on the rest state (both high).
-        if (s == 0b11) {
-            if (quadAccum >= 2)
-                pendingSteps.fetch_add(1);
-            else if (quadAccum <= -2)
-                pendingSteps.fetch_sub(1);
-            quadAccum = 0;
-        }
+        const uint8_t next = ENC_STATES[encState & 0x0F][readQuad()];
+        encState = next & 0x0F;
+        if (next & ENC_DIR_CW)
+            pendingSteps.fetch_add(1);
+        else if (next & ENC_DIR_CCW)
+            pendingSteps.fetch_sub(1);
     }
 
 #ifdef ENCODER_SIM
