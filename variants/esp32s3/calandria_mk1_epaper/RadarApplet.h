@@ -96,8 +96,8 @@ class RadarApplet : public Applet, public SinglePortModule, public concurrency::
         drawHeader(target ? "Radar: " + nameOf(target) : std::string("Radar"));
 
         if (!haveOwnPosition()) {
-            printAt(X(0.5f), Y(0.45f), "Sin GPS", CENTER, MIDDLE);
-            printAt(X(0.5f), Y(0.62f), parse("Compartí la ubicación del celu"), CENTER, MIDDLE);
+            printAt(X(0.5f), Y(0.45f), parse("Sin posición"), CENTER, MIDDLE);
+            printAt(X(0.5f), Y(0.62f), parse("Esperando el GPS o el celu"), CENTER, MIDDLE);
             return;
         }
 

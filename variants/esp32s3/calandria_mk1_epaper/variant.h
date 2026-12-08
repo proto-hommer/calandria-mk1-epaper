@@ -3,8 +3,13 @@
 // Waveshare ESP32-S3-ePaper-1.54, no touch. Wio-SX1262 is hand-wired.
 // The microSD pads are the radio. Nothing here may start an SD card.
 
-#define HAS_GPS 0
-#define GPS_DEFAULT_NOT_PRESENT 1
+// GPS: u-blox NEO-6M on the touch connector (this board has no touch). No standby or reset line.
+#define HAS_GPS 1
+#define GPS_RX_PIN 21 // touch pin 2 (EPD_TP_INT), GPS TX -> ESP RX
+#define GPS_TX_PIN 7  // touch pin 3 (EPD_TP_RST), ESP TX -> GPS RX
+#define GPS_THREAD_INTERVAL 50
+// With a fix the GPS position is ours; the phone's only fills in without one (PositionModule.cpp)
+#define PHONE_POSITION_ONLY_WITHOUT_GPS_FIX
 
 #define USE_SX1262
 

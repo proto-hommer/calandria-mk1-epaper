@@ -4,19 +4,24 @@
 
 /*
 
-Our own position on a board without GPS: it comes from the phone (or a fixed position), and
-`localPosition` lives in RAM, so after a reboot it is zero until the phone sends a new one.
-The NodeDB keeps the last one in flash: restoreOwnPosition() copies it back into
-`localPosition` at boot so Radar / Nodes / Positions keep working.
+Our own position. With a fix it comes from the GPS (on the touch connector since 1.1); without one,
+from the phone (or a fixed position), which PositionModule only takes while the GPS has no fix.
+`localPosition` lives in RAM, so after a reboot it is zero until the GPS or the phone gives one.
+The NodeDB keeps the last one in flash: restore() copies it back into `localPosition` at boot so
+Radar / Nodes / Positions keep working meanwhile.
 
 It is assigned directly, NOT with NodeDB::setLocalPosition(): that would mark it "fresh since
 boot", and PositionModule only broadcasts fresh positions. A restored one is shown, never sent.
 
 */
 
+#include "GPSStatus.h"
 #include "NodeDB.h"
 #include "RTC.h"
 #include "TypeConversions.h"
+#if !MESHTASTIC_EXCLUDE_GPS
+#include "gps/GPS.h"
+#endif
 
 #include <cstdio>
 #include <string>
@@ -61,17 +66,60 @@ inline std::string age()
     return buf;
 }
 
+// The GPS is on and running (not switched off from the app, and the module answered)
+inline bool gpsOn()
+{
+#if !MESHTASTIC_EXCLUDE_GPS
+    return gps && gpsStatus && config.position.gps_mode == meshtastic_Config_PositionConfig_GpsMode_ENABLED;
+#else
+    return false;
+#endif
+}
+
+inline bool gpsFix()
+{
+    return gpsOn() && gpsStatus->getHasLock();
+}
+
+// "GPS: 7 satélites", "GPS buscando (3 sat.)", "GPS sin respuesta", "GPS apagado"; empty when there is no GPS
+inline std::string gpsLine()
+{
+#if !MESHTASTIC_EXCLUDE_GPS
+    if (!gps)
+        return "";
+    if (config.position.gps_mode != meshtastic_Config_PositionConfig_GpsMode_ENABLED)
+        return "GPS apagado";
+    if (!gpsStatus || !gpsStatus->getIsConnected())
+        return "GPS sin respuesta";
+    char buf[40];
+    const unsigned sats = gpsStatus->getNumSatellites();
+    if (gpsStatus->getHasLock())
+        snprintf(buf, sizeof(buf), "GPS: %u satélites", sats);
+    else
+        snprintf(buf, sizeof(buf), "GPS buscando (%u sat.)", sats);
+    return buf;
+#else
+    return "";
+#endif
+}
+
 // One line for "Estado": where our position comes from and how old it is
 inline std::string statusLine()
 {
-    if (!have())
-        return "Sin posición: conectá el celu";
-    const std::string a = age();
     if (config.position.fixed_position)
-        return "Posición fija";
-    if (nodeDB && nodeDB->hasLocalPositionSinceBoot())
-        return a.empty() ? "Posición: del celu" : "Posición: del celu hace " + a;
-    return a.empty() ? "Posición guardada" : "Posición guardada, hace " + a;
+        return have() ? "Posición fija" : "Posición fija, sin cargar";
+    if (gpsFix())
+        return "Posición: " + gpsLine();
+    const std::string g = gpsOn() ? gpsLine() + ". " : "";
+    if (!have())
+        return g + (gpsOn() ? "Sin posición todavía" : "Sin posición: conectá el celu");
+    const std::string a = age();
+    if (nodeDB && nodeDB->hasLocalPositionSinceBoot()) {
+        const char *from = localPosition.location_source == meshtastic_Position_LocSource_LOC_INTERNAL ? "del último fix"
+                                                                                                        : "del celu";
+        return g + (a.empty() ? std::string("Posición: ") + from : std::string("Posición: ") + from + " hace " + a);
+    }
+    return g + (a.empty() ? "Posición guardada" : "Posición guardada, hace " + a);
 }
 
 } // namespace OwnPosition

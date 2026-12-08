@@ -402,8 +402,10 @@ class HubApplet : public CalandriaUI<Applet>, public concurrency::OSThread
         }
         case ROUTE: {
             const size_t wps = waypointStore.getWaypoints().size();
-            summary = parse(fmt("Rastrear · %u waypoint%s", (unsigned)wps, wps == 1 ? "" : "s") +
-                            (OwnPosition::have() ? "" : " · sin posición"));
+            // Fix / no fix only, not the satellite count: HOME redraws whenever its summary text changes
+            const std::string lead = OwnPosition::gpsFix() ? "GPS con fix" : OwnPosition::gpsOn() ? "Buscando GPS" : "Rastrear";
+            summary = parse(lead + fmt(" · %u waypoint%s", (unsigned)wps, wps == 1 ? "" : "s") +
+                            (OwnPosition::have() || OwnPosition::gpsOn() ? "" : " · sin posición"));
             counter = std::to_string(wps);
             break;
         }
@@ -557,7 +559,7 @@ class HubApplet : public CalandriaUI<Applet>, public concurrency::OSThread
             setTextColor(BLACK);
         }
 
-        // No GPS on the MK1: the position comes from the phone
+        // Where our position comes from: GPS (with satellites), the phone, or the saved one
         setFont(fontSmall);
         const int16_t y = top + ROUTE_ITEMS * rowH + 6;
         if (y + fontSmall.lineHeight() < height()) {

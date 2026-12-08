@@ -11,7 +11,7 @@ RUMBO > "Rastrear un nodo" and "Mi posición" (one applet, two modes, so it take
   TRACK : a big arrow to a node, NORTH UP (no magnetometer: we know the bearing to the node, never which
           way the user faces), distance and bearing ("NO 293°"). Nodes with a known position, nearest
           first; turning changes node, click re-measures. track(num) starts on a given node (from its card).
-  MINE  : our own coordinates and how long ago the phone sent them (OwnPosition.h).
+  MINE  : our own coordinates and where they come from: GPS, phone or saved (OwnPosition.h).
 
 */
 
@@ -176,7 +176,7 @@ class TrackApplet : public CalandriaUI<Applet>, public concurrency::OSThread
         setFont(fontSmall);
         if (!RadarApplet::haveOwnPosition()) {
             printAt(X(0.5f), Y(0.45f), parse("Sin posición propia"), CENTER, MIDDLE);
-            printAt(X(0.5f), Y(0.45f) + fontSmall.lineHeight() + 4, parse("conectá el celu con GPS"), CENTER, MIDDLE);
+            printAt(X(0.5f), Y(0.45f) + fontSmall.lineHeight() + 4, parse("esperando el GPS o el celu"), CENTER, MIDDLE);
             return;
         }
         float meters, bearing;
@@ -223,7 +223,7 @@ class TrackApplet : public CalandriaUI<Applet>, public concurrency::OSThread
         const uint16_t lh = fontMedium.lineHeight() + 4;
         int16_t y = barHeight() + 8;
         if (!OwnPosition::have()) {
-            printWrapped(4, y, width() - 8, parse("Sin posición: el MK1 no tiene GPS. Conectá el celu con CalandriApp."));
+            printWrapped(4, y, width() - 8, parse(OwnPosition::statusLine()));
             return;
         }
         setFont(fontSmall);

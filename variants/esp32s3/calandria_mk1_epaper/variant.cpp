@@ -2,6 +2,10 @@
 #include "CalandriaBeacon.h"
 #include "OwnPosition.h"
 #include "WifiStatus.h"
+#include "FSCommon.h"
+#include "NodeDB.h"
+#include "SPILock.h"
+#include "UptimeClock.h"
 #include "concurrency/OSThread.h"
 #include "main.h"
 #include <Arduino.h>
@@ -70,6 +74,29 @@ class PowerKeyThread : public concurrency::OSThread
     uint32_t pressedSince = 0;
 };
 
+// Up to 1.0 the MK1 had no GPS and the firmware saved gps_mode = NOT_PRESENT in every config. An update
+// keeps that, and setup() only creates the GPS (before lateInitVariant) when the mode is not NOT_PRESENT.
+// Turn it on once, then leave the mode to the user: a flag file marks it as done.
+static bool enableGpsOnce()
+{
+    static const char *const flag = "/prefs/calandria_gps";
+    {
+        concurrency::LockGuard g(spiLock);
+        if (FSCom.exists(flag))
+            return false;
+        File f = FSCom.open(flag, FILE_O_WRITE);
+        if (f) {
+            f.print("1");
+            f.close();
+        }
+    }
+    if (config.position.gps_mode != meshtastic_Config_PositionConfig_GpsMode_NOT_PRESENT)
+        return false;
+    config.position.gps_mode = meshtastic_Config_PositionConfig_GpsMode_ENABLED;
+    nodeDB->saveToDisk(SEGMENT_CONFIG);
+    return true;
+}
+
 // initDeepSleep() (main.cpp, after earlyInitVariant) releases every RTC pad hold on wake from
 // deep sleep. The pad stays HIGH (output register), but re-arm the hold for the next sleep/reset.
 void lateInitVariant()
@@ -91,8 +118,13 @@ void lateInitVariant()
 #endif
     }
 
-    // No GPS: our position only lives in RAM until the phone sends one. Bring back the saved one.
+    // Until a fix (or the phone) gives a new one, show the position saved in the NodeDB.
     OwnPosition::restore();
+
+    if (enableGpsOnce()) {
+        LOG_INFO("GPS: config said NOT_PRESENT (firmware up to 1.0), now ENABLED; rebooting to start it");
+        rebootAtMsec = Time::timerEndsAtMillis(2000);
+    }
 
     // "I am a Calandria MK1 epaper" on a private port, for CalandriApp (both builds: not a UI feature)
     new CalandriaBeacon();

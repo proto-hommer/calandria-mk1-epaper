@@ -91,7 +91,17 @@ bool PositionModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp, mes
             // phone-submitted one that still needs it applied.
             precision = getPositionPrecisionForChannel(mp.channel);
             return false;
-        } else {
+        }
+#ifdef PHONE_POSITION_ONLY_WITHOUT_GPS_FIX
+        // A board with its own GPS: while it has a fix, its position wins over the phone's (or over our
+        // own broadcast echoing back, which carries the same fix anyway). Without a fix the phone's fills in.
+        else if (gps && gpsStatus && gpsStatus->getHasLock()) {
+            LOG_DEBUG("Ignore own position update: the GPS has a fix");
+            precision = getPositionPrecisionForChannel(mp.channel);
+            return false;
+        }
+#endif
+        else {
             LOG_TRACE("Incoming update from MYSELF");
             nodeDB->setLocalPosition(p);
         }
