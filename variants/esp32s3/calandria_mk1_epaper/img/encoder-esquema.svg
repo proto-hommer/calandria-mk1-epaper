@@ -84,31 +84,31 @@
     <text transform="translate(494 790) rotate(-90)">AGND</text>
   </g>
   <g font-size="12" font-weight="bold">
-    <text x="240" y="604" fill="#8a2be2">MCLK · GPIO14</text>
-    <text transform="translate(294 790) rotate(-90)" fill="#d62828">SCLK · GPIO15</text>
+    <text x="240" y="604" fill="#d62828">MCLK · GPIO14</text>
+    <text transform="translate(294 790) rotate(-90)" fill="#8a2be2">SCLK · GPIO15</text>
     <text transform="translate(394 790) rotate(-90)" fill="#2a9d3a">LRCK · GPIO38</text>
   </g>
 
   <!-- ===== Signal wires ===== -->
   <g fill="none" stroke-width="3.5" stroke-linejoin="round">
-    <!-- A -> pad 6 (SCLK, GPIO15) -->
-    <path d="M284 190 H100 V900 H290 V840" stroke="#d62828"/>
-    <!-- B -> pad 8 (LRCK, GPIO38), hops over A -->
+    <!-- A -> pad 2 (MCLK, GPIO14), hops over B -->
+    <path d="M284 190 H100 V600 H111 A9 9 0 0 1 129 600 H190" stroke="#d62828"/>
+    <!-- B -> pad 8 (LRCK, GPIO38), hops over the switch wire -->
     <path d="M284 330 H120 V880 H281 A9 9 0 0 1 299 880 H390 V840" stroke="#2a9d3a"/>
-    <!-- E (switch) -> pad 2 (MCLK, GPIO14) -->
-    <path d="M476 300 H610 V440 H160 V600 H190" stroke="#8a2be2"/>
+    <!-- E (switch) -> pad 6 (SCLK, GPIO15) -->
+    <path d="M476 300 H610 V920 H290 V840" stroke="#8a2be2"/>
   </g>
   <g>
-    <circle cx="190" cy="600" r="5" fill="#8a2be2"/>
-    <circle cx="290" cy="840" r="5" fill="#d62828"/>
+    <circle cx="190" cy="600" r="5" fill="#d62828"/>
+    <circle cx="290" cy="840" r="5" fill="#8a2be2"/>
     <circle cx="390" cy="840" r="5" fill="#2a9d3a"/>
   </g>
 
   <!-- ===== Legend ===== -->
   <g font-size="14" fill="#111">
-    <rect x="40" y="938" width="22" height="5" fill="#d62828"/><text x="70" y="945">A → pad 6 (SCLK) · GPIO15</text>
+    <rect x="40" y="938" width="22" height="5" fill="#d62828"/><text x="70" y="945">A → pad 2 (MCLK) · GPIO14</text>
     <rect x="290" y="938" width="22" height="5" fill="#2a9d3a"/><text x="320" y="945">B → pad 8 (LRCK) · GPIO38</text>
-    <rect x="40" y="968" width="22" height="5" fill="#8a2be2"/><text x="70" y="975">E → pad 2 (MCLK) · GPIO14</text>
+    <rect x="40" y="968" width="22" height="5" fill="#8a2be2"/><text x="70" y="975">E → pad 6 (SCLK) · GPIO15</text>
     <rect x="290" y="968" width="22" height="5" fill="#111"/><text x="320" y="975">C (común) y D → GND de la placa</text>
   </g>
 </svg>

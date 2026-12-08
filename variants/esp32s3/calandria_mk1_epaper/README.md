@@ -173,9 +173,9 @@ Check the Wio-SX1262 pinout from Seeed to find each signal on the module.
 
 | Encoder pin | GPIO | ES8311 pad (codec removed) |
 |---|---|---|
-| A | 15 | 6 (I2S_SCLK) |
+| A | 14 | 2 (I2S_MCLK) |
 | B | 38 | 8 (I2S_LRCK) |
-| Push button | 14 | 2 (I2S_MCLK) |
+| Push button | 15 | 6 (I2S_SCLK) |
 | Common + second button pin | GND | — |
 
 It is needed to move around Inicio and its cards: BOOT alone only reaches the InkHUD menu.

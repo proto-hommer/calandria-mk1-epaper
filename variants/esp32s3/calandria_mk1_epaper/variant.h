@@ -39,17 +39,17 @@
 #define BUTTON_NEED_PULLUP
 
 // EC11 rotary encoder, soldered to the pads of the removed ES8311 codec (unused I2S lines
-// SCLK/LRCK/MCLK); audio is disabled so nothing else drives them. All active low,
+// MCLK/LRCK/SCLK); audio is disabled so nothing else drives them. All active low,
 // read with the internal pull-ups. Never move these to GPIO19/20 (USB D-/D+).
-// A board wired differently can override them with build flags (-D ENCODER_PIN_A=14 ...).
+// A board wired the pre-1.0 way (A on pad 6, button on pad 2) builds with -D ENCODER_PIN_A=15 -D ENCODER_PIN_PRESS=14.
 #ifndef ENCODER_PIN_A
-#define ENCODER_PIN_A 15
+#define ENCODER_PIN_A 14
 #endif
 #ifndef ENCODER_PIN_B
 #define ENCODER_PIN_B 38
 #endif
 #ifndef ENCODER_PIN_PRESS
-#define ENCODER_PIN_PRESS 14
+#define ENCODER_PIN_PRESS 15
 #endif
 
 // On-screen keyboard: accumulate encoder turns and redraw only this long after the last

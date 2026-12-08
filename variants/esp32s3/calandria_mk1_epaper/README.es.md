@@ -61,9 +61,9 @@ Para ubicar cada señal en el módulo, mirá el pinout del Wio-SX1262 que public
 
 | Pata del encoder | GPIO | Pad del ES8311 (codec retirado) |
 |---|---|---|
-| A | 15 | 6 (I2S_SCLK) |
+| A | 14 | 2 (I2S_MCLK) |
 | B | 38 | 8 (I2S_LRCK) |
-| Pulsador | 14 | 2 (I2S_MCLK) |
+| Pulsador | 15 | 6 (I2S_SCLK) |
 | Común + segunda pata del pulsador | GND | — |
 
 Hace falta para moverse por el Inicio y las carátulas: solo con BOOT se llega al menú de InkHUD.
