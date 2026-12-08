@@ -14,8 +14,8 @@ qué es Meshtastic, qué es el MK1 y qué te hace falta para armarlo, y por qué
 > [!WARNING]
 > **Esto está en beta.** La radio, la pantalla y el encoder andan y se usan todos los días, y lo básico
 > ya no cambia de una versión a otra. Todavía puede tener errores y hay partes sin probar (sobre todo a
-> batería). Lo que sigue: el **módulo GPS**, la **batería 18650 con su cargador TP4056** y una
-> **carcasa impresa en 3D** que lo aloje todo.
+> batería). Lo que sigue: la **batería 18650 con su cargador TP4056** y una **carcasa impresa en 3D**
+> que lo aloje todo.
 
 <p align="center">
   <img src="variants/esp32s3/calandria_mk1_epaper/img/nodes.jpg" alt="Lista de nodos en el e-paper" width="45%"/>
@@ -88,9 +88,9 @@ Meshtastic con una variante propia para esta placa y una interfaz para manejarla
    [Calandria Flasher](https://proto-hommer.github.io/calandria-flasher/): se enchufa por USB y es un
    botón. No hace falta instalar nada (más detalle en [Flashear](#flashear)).
 3. **La antena siempre puesta** mientras esté prendido: transmitir sin antena puede quemar la radio.
-4. **Opcional, un celular Android** con [CalandriApp](https://github.com/proto-hommer/calandriapp): como
-   el MK1 todavía no tiene GPS, el celular le pasa la posición, y además arma el grupo y edita los
-   mensajes rápidos. También anda con la app oficial de Meshtastic.
+4. **Opcional, un celular Android** con [CalandriApp](https://github.com/proto-hommer/calandriapp): si el
+   MK1 no tiene GPS (o no tiene señal), el celular le pasa la posición, y además arma el grupo y edita
+   los mensajes rápidos. También anda con la app oficial de Meshtastic.
 5. Para hablar con otros, que **ellos también tengan un nodo** Meshtastic (cualquiera, no hace falta
    que sea un MK1) y estén en el mismo grupo.
 
@@ -128,8 +128,8 @@ dos y te avisa si el MK1 está al día. La app y el MK1 no dependen uno del otro
 su número.
 
 Se numera **X.Y.Z**: **Z** sube con los arreglos, **Y** con funciones nuevas y **X** con un cambio
-grande. El MK1 pasó a la **1.0** cuando dejó de ser **alpha** y pasó a **beta**; el GPS, la batería y
-la carcasa llegan en versiones siguientes. Para actualizarlo, el Calandria Flasher. El detalle de cada versión está en
+grande. El MK1 pasó a la **1.0** cuando dejó de ser **alpha** y pasó a **beta**, y en la **1.1** llegó el GPS;
+la batería y la carcasa llegan en versiones siguientes. Para actualizarlo, el Calandria Flasher. El detalle de cada versión está en
 [versiones](variants/esp32s3/calandria_mk1_epaper/README.es.md#versiones).
 
 * * *
@@ -149,8 +149,8 @@ pleno sol y no gasta energía mientras no cambia.
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-con-calandriapp.png" alt="Con CalandriApp" height="26"/></p>
 
 El Calandria MK1 funciona solo, pero está pensado para ir junto con [CalandriApp](https://github.com/proto-hommer/calandriapp),
-la app Android del proyecto. Como el nodo **todavía no tiene GPS**, el celular le pasa su posición
-por Bluetooth, y la app:
+la app Android del proyecto. Si el nodo no tiene GPS, o mientras no tiene señal, el celular le pasa
+su posición por Bluetooth, y la app:
 
 - **lo reconoce como Calandria MK1 epaper**: el nodo se anuncia en un puerto privado (el 323) con su
   modelo y su firmware, y la app muestra si está al día con el último release de este repo;
@@ -176,6 +176,7 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 - El Inicio con las cuatro carátulas: conversaciones, lista de nodos con ficha y *Trazar ruta*
   (traceroute con la calidad de cada salto), radar, brújulas, estado y ajustes.
 - La posición propia se recupera al reiniciar, sin esperar al celular.
+- **GPS NEO-6M** (desde la 1.1): con señal, la posición es la del GPS; sin señal, la del celular.
 - Anuncio de identidad para CalandriApp.
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-lo-que-falta-probar.png" alt="Lo que falta probar" height="26"/></p>
@@ -183,7 +184,7 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 - **A batería:** que el latch la mantenga prendida al soltar PWR, el apagado completo y el deep sleep.
 - La **lectura de batería**, que no está calibrada contra una medición real.
 - El **WiFi** con su salida de emergencia, **Pedir datos** y los **ajustes** de Estado.
-- **GPS:** el firmware del MK1 todavía no lo usa.
+- **GPS:** el fix afuera y las distancias de la lista de nodos con la posición del GPS.
 
 * * *
 
@@ -206,7 +207,7 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 |---|---|
 | Batería LiPo | Uso portátil. La placa tiene conector y cargador |
 | Teclado **CardKB** (I2C) | Escribir mensajes más rápido |
-| **GPS NEO-6M** (GY-NEO6MV2) | Próximamente, ver "Lo que viene" |
+| **GPS NEO-6M** (GY-NEO6MV2) | Posición propia sin depender del celular. Va en el conector del touch, ver [Cableado](#cableado) |
 
 * * *
 
@@ -324,6 +325,22 @@ Primero desoldá el codec ES8311. El encoder va a los pads que deja libres.
 **Resistencias:** no hacen falta, se usan los pull-ups internos.
 **Si el giro va al revés:** intercambiá `ENCODER_PIN_A` y `ENCODER_PIN_B` en `variant.h`.
 
+<p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-gps.png" alt="GPS" height="26"/></p>
+
+Un **NEO-6M** (placa GY-GPS6MV2) en el conector del touch de 6 patas, que en esta versión sin touch
+queda libre. No hace falta línea de standby ni de reset.
+
+| Pata del conector | Señal en la placa | Va al GPS |
+|---|---|---|
+| 1 | GND | GND |
+| 2 | EPD_TP_INT → **GPIO21** | **TX** del GPS |
+| 3 | EPD_TP_RST → **GPIO7** | **RX** del GPS |
+| 4 | 3V3 | VCC |
+| 5 | SCL | no se conecta |
+| 6 | SDA | no se conecta |
+
+Consume unos 45 mA. El primer fix al aire libre puede tardar unos minutos.
+
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-gpio19-y-gpio20-no-tocar.png" alt="GPIO19 y GPIO20: no tocar" height="26"/></p>
 
 Aparecen en el header y en la serigrafía como si fueran GPIO libres, pero **son el USB**. Si los
@@ -369,10 +386,11 @@ final de la lista está el **Radar**: los 10 nodos más cercanos dibujados a esc
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-rumbo.png" alt="Rumbo" height="26"/></p>
 
-Se llama rumbo y no GPS porque el MK1 no tiene GPS: su posición la manda el celular. **Rastrear un
+La posición propia sale del GPS cuando tiene señal y, si no, del celular. **Rastrear un
 nodo** muestra una flecha grande hacia él, la distancia y el rumbo ("NO 293°"); girando cambiás de
 nodo. **Waypoints** los ordena del más cerca al más lejos y abre la misma brújula. También están el
-**mapa del grupo** y **mi posición**, con hace cuánto la mandó el celular. La brújula va con el
+**mapa del grupo** y **mi posición**, que dice de dónde sale (GPS con sus satélites, el celular o la
+guardada) y de hace cuánto. La carátula del Inicio avisa si el GPS tiene fix. La brújula va con el
 **norte arriba**: la placa no tiene magnetómetro, así que no simula una orientación que no existe.
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-estado.png" alt="Estado" height="26"/></p>
@@ -459,12 +477,6 @@ El banner y los títulos de este README salen de `tools/readme_art.py`, con la m
 El Calandria MK1 de hoy es la placa en su caja original con la radio puenteada. Lo que sigue lo
 convierte en un equipo terminado:
 
-<p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-gps.png" alt="GPS" height="26"/></p>
-
-Un **NEO-6M** (GY-NEO6MV2) en el conector del touch, libre en esta versión: TX del GPS a GPIO21,
-RX a GPIO7. Posición propia sin depender del celular, y la brújula usando el rumbo del GPS cuando
-hay movimiento.
-
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-bateria-18650.png" alt="Batería 18650" height="26"/></p>
 
 Una **18650 integrada**, con su módulo de carga **TP4056**, para muchas más horas de uso en el campo.
@@ -472,7 +484,7 @@ Antes: validar a batería el latch, el apagado completo y el deep sleep, y calib
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-carcasa-3d.png" alt="Carcasa 3D" height="26"/></p>
 
-Cuando estén el GPS y la 18650 con su TP4056, se va a **diseñar una carcasa impresa en 3D** que aloje
+Cuando esté la 18650 con su TP4056, se va a **diseñar una carcasa impresa en 3D** que aloje
 la placa, la radio, la batería, el GPS, la antena y el encoder.
 
 * * *

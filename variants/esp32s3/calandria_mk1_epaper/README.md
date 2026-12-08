@@ -23,8 +23,8 @@ heading and status), conversations, signal measurement, compasses, a radar of ne
 > This is an unofficial community build, not supported by Meshtastic or Waveshare.
 >
 > **Beta.** Radio, display and encoder work and are used daily, and the basics no longer change.
-> Some parts are still untested (mainly on battery). Next: the **GPS module**, an integrated **18650
-> battery with its TP4056 charger** and a **3D-printed enclosure**.
+> Some parts are still untested (mainly on battery). Next: an integrated **18650 battery with its
+> TP4056 charger** and a **3D-printed enclosure**.
 > Companion app: [CalandriApp](https://github.com/proto-hommer/calandriapp).
 
 ## If you're new here
@@ -90,8 +90,8 @@ the knob.
    [Calandria Flasher](https://proto-hommer.github.io/calandria-flasher/): plug it in by USB and press a
    button. Nothing to install (more in [Flashing](#flashing-a-prebuilt-release)).
 3. **The antenna always on** while it is powered: transmitting without an antenna can burn the radio.
-4. **Optional, an Android phone** with [CalandriApp](https://github.com/proto-hommer/calandriapp): the
-   MK1 has no GPS yet, so the phone gives it its position; the app also sets up the group and edits the
+4. **Optional, an Android phone** with [CalandriApp](https://github.com/proto-hommer/calandriapp): if the
+   MK1 has no GPS (or no signal), the phone gives it its position; the app also sets up the group and edits the
    canned messages. It works with the official Meshtastic app too.
 5. To talk to others, **they need a Meshtastic node too** (any node, not necessarily an MK1) on the same
    group.
@@ -130,8 +130,8 @@ whether the MK1 is up to date. The app and the MK1 don't depend on each other, s
 number.
 
 Versions are **X.Y.Z**: **Z** goes up with fixes, **Y** with new features and **X** with a big change.
-The MK1 reached **1.0** when it left **alpha** for **beta**; GPS, battery and enclosure come in later
-versions. To update it, use the Calandria Flasher. The details of each version are in
+The MK1 reached **1.0** when it left **alpha** for **beta**, and GPS came in **1.1**; battery and
+enclosure come in later versions. To update it, use the Calandria Flasher. The details of each version are in
 [Versions](#versions).
 
 ## Hardware
@@ -144,6 +144,7 @@ versions. To update it, use the Calandria Flasher. The details of each version a
 | Thin wire (enamelled wire works) | For the radio wiring |
 | LiPo battery (optional) | Board's battery connector |
 | EC11 rotary encoder with push button | 20 detents per turn |
+| u-blox NEO-6M GPS, GY-GPS6MV2 board (optional) | On the touch connector. Without GPS, the phone gives the position |
 
 The microSD slot is **not used**: its pads carry the radio signals. Leave it empty. The ES8311
 audio codec is not used either. For the encoder, desolder the codec and wire the encoder to three
@@ -182,6 +183,23 @@ It is needed to move around Inicio and its cards: BOOT alone only reaches the In
 Internal pull-ups are used, so no resistors are needed. If turning goes the wrong way, swap
 `ENCODER_PIN_A` and `ENCODER_PIN_B` in `variant.h`.
 
+### GPS (optional)
+
+It goes on the 6-pin touch connector, free on this no-touch version. No standby or reset line.
+
+| Connector pin | Board signal | To the GPS |
+|---|---|---|
+| 1 | GND | GND |
+| 2 | EPD_TP_INT → **GPIO21** | GPS **TX** (→ ESP RX) |
+| 3 | EPD_TP_RST → **GPIO7** | GPS **RX** (← ESP TX) |
+| 4 | 3V3 | VCC |
+| 5 | SCL | not connected |
+| 6 | SDA | not connected |
+
+With a fix, the node's own position is the GPS one and the phone's is ignored; without a fix, the
+phone's is used. An MK1 without GPS works as before: the firmware finds no module and keeps using
+the phone.
+
 > ⛔ **Do not use GPIO19 or GPIO20**, even though the header and the board label show them as
 > GPIOs. They are the USB D− / D+ lines, and USB is the only way to flash this board (UART0 is taken
 > by the radio). Using them leaves the board with no practical way to reflash.
@@ -208,6 +226,15 @@ The node shows its version in *ESTADO → Firmware*. With CalandriApp connected 
 reads "al día" (up to date), "hay X.Y.Z" when a newer release is out (the app tells it) or "de
 prueba" when the node runs something newer than the published release. The clock switches to the
 phone's timezone right away, with no reboot.
+
+### What's new in 1.1
+
+- **GPS:** support for a NEO-6M on the touch connector (see [GPS](#gps-optional)). With a fix, the
+  own position comes from the GPS; without one, from the phone, as before.
+- *My position* and the *Heading* card say where the position comes from (GPS with its satellites,
+  the phone or the saved one); the home card shows whether there is a fix.
+- When updating from 1.0 or earlier, the GPS mode (saved as "not present") is switched to "enabled"
+  once and the node reboots by itself. If you turn it off from the app afterwards, it stays off.
 
 ### What's new in 1.0
 
@@ -312,7 +339,7 @@ needed to move around. BOOT alone only reaches the InkHUD menu.
   shows its ID; *Pedir datos* sends it our NodeInfo and asks for its own, at most once a minute.
 - **RUMBO (heading):** track a node, waypoints (nearest first), the group map and your own
   position. The compass is **north-up**: the board has no magnetometer, so it cannot know which way
-  you are facing. Your position comes from the phone over Bluetooth.
+  you are facing. Your position comes from the GPS when it has a fix, otherwise from the phone over Bluetooth.
 - **ESTADO (status):** battery, channel use, temperature/humidity (SHTC3) and version. Below:
   *Ajustes* (power saving, rotate screen, local time, clean up ghosts, reboot, full menu), *WiFi*,
   *Bluetooth · PIN* and *Apagar* (power off).
@@ -354,7 +381,7 @@ Not yet fully verified:
 
 - Battery power-on/off and deep sleep with the latch.
 - Battery voltage reading is not calibrated.
-- GPS (NEO-6M on the touch connector, GPIO21/7) is planned but not yet supported.
+- GPS: the fix outdoors and node distances from the GPS position.
 
 Issues and pull requests are welcome.
 

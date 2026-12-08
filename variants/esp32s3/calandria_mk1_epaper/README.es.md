@@ -18,8 +18,8 @@ rumbo y estado), conversaciones, medición de señal, brújulas, radar de nodos 
 > Es un build comunitario no oficial, sin soporte de Meshtastic ni de Waveshare.
 >
 > **Beta.** La radio, la pantalla y el encoder andan y se usan todos los días, y lo básico ya no cambia.
-> Todavía hay partes sin probar (sobre todo a batería). Lo que sigue: el **módulo GPS**, la **batería
-> 18650 integrada con su TP4056** y una **carcasa impresa en 3D**.
+> Todavía hay partes sin probar (sobre todo a batería). Lo que sigue: la **batería 18650 integrada
+> con su TP4056** y una **carcasa impresa en 3D**.
 > App compañera: [CalandriApp](https://github.com/proto-hommer/calandriapp).
 
 ## Hardware
@@ -32,6 +32,7 @@ rumbo y estado), conversaciones, medición de señal, brújulas, radar de nodos 
 | Cable fino (sirve el esmaltado) | Para cablear la radio |
 | Batería LiPo (opcional) | En el conector de batería de la placa |
 | Encoder rotativo EC11 con pulsador | 20 pasos por vuelta |
+| GPS u-blox NEO-6M, placa GY-GPS6MV2 (opcional) | En el conector del touch. Sin GPS, la posición la da el celular |
 
 La ranura microSD **no se usa**: sus pads llevan las señales de la radio. Dejala vacía. El codec de
 audio ES8311 tampoco se usa. Para el encoder, desoldá el codec y cableá el encoder a tres de los
@@ -70,6 +71,23 @@ Hace falta para moverse por el Inicio y las carátulas: solo con BOOT se llega a
 Se usan los pull-ups internos, así que no hacen falta resistencias. Si el giro va al revés,
 intercambiá `ENCODER_PIN_A` y `ENCODER_PIN_B` en `variant.h`.
 
+### GPS (opcional)
+
+Va en el conector del touch (6 patas), libre en esta versión sin touch. No lleva línea de standby
+ni de reset.
+
+| Pata del conector | Señal en la placa | Va al GPS |
+|---|---|---|
+| 1 | GND | GND |
+| 2 | EPD_TP_INT → **GPIO21** | **TX** del GPS (→ RX del ESP) |
+| 3 | EPD_TP_RST → **GPIO7** | **RX** del GPS (← TX del ESP) |
+| 4 | 3V3 | VCC |
+| 5 | SCL | no se conecta |
+| 6 | SDA | no se conecta |
+
+Con fix, la posición propia es la del GPS y la del celular se ignora; sin fix, vale la del celular.
+Un MK1 sin GPS anda igual que antes: el firmware no encuentra el módulo y sigue con el celular.
+
 > ⛔ **No uses GPIO19 ni GPIO20**, aunque el header y la etiqueta de la placa los muestren como
 > GPIO. Son las líneas D− / D+ del USB, y el USB es la única forma de flashear esta placa (UART0 lo
 > usa la radio). Si los usás, la placa queda sin forma práctica de reflashear.
@@ -96,6 +114,16 @@ El nodo muestra su versión en *ESTADO → Firmware*. Con CalandriApp conectada 
 dice "al día", "hay X.Y.Z" cuando hay un release más nuevo (se lo dice la app) o "de prueba" si el
 nodo tiene una versión más nueva que la publicada. La hora pasa a la zona horaria del celular
 enseguida, sin reiniciar.
+
+### Lo nuevo de la 1.1
+
+- **GPS:** soporte para un NEO-6M en el conector del touch (ver [GPS](#gps-opcional)). Con fix, la
+  posición propia sale del GPS; sin fix, del celular, como antes.
+- *Mi posición* y la carátula *Rumbo* dicen de dónde sale la posición (GPS con sus satélites, el
+  celular o la guardada); la carátula del Inicio avisa si hay fix.
+- Al actualizar desde la 1.0 o anterior, el modo GPS (que quedaba guardado como "no presente") pasa
+  a "activado" una sola vez y el nodo se reinicia solo. Si después lo apagás desde la app, queda
+  apagado.
 
 ### Lo nuevo de la 1.0
 
@@ -200,7 +228,7 @@ el encoder para moverse. Solo con BOOT se llega al menú de InkHUD.
   su ID; *Pedir datos* le manda nuestra ficha y le pide la suya, como mucho una vez por minuto.
 - **RUMBO:** *Rastrear un nodo*, *Waypoints* (del más cerca al más lejos), *Mapa del grupo* y
   *Mi posición*. La brújula va **con el norte arriba**: la placa no tiene magnetómetro, así que no
-  puede saber hacia dónde mirás. Tu posición la toma del celular por Bluetooth.
+  puede saber hacia dónde mirás. Tu posición sale del GPS con fix, y si no, del celular por Bluetooth.
 - **ESTADO:** batería, uso del canal, temperatura y humedad (SHTC3) y versión. Abajo: *Ajustes*
   (ahorro de energía, girar pantalla, hora local, limpiar fantasmas, reiniciar, menú completo),
   *WiFi*, *Bluetooth · PIN* y *Apagar*.
@@ -245,7 +273,7 @@ Sin verificar del todo:
 
 - Prender y apagar a batería, y el deep sleep con el latch.
 - La lectura de batería no está calibrada.
-- El GPS (NEO-6M en el conector del touch, GPIO21/7) está planeado pero todavía no tiene soporte.
+- El GPS: el fix afuera y las distancias con la posición del GPS.
 
 Se aceptan issues y pull requests.
 
