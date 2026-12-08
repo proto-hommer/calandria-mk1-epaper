@@ -46,6 +46,9 @@ class InkHudNavigator
 
     void dispatch(InputEvent event, bool longPress = false)
     {
+#ifdef CALANDRIA_INPUT_LOG
+        LOG_INFO("INPUT event=%d long=%d", (int)event, (int)longPress);
+#endif
         InkHUD::InkHUD *h = InkHUD::InkHUD::getInstance();
         switch (event) {
         case InputEvent::UP:
@@ -111,7 +114,29 @@ class InkHudNavigator
         InkHUD::Applet::InputMask want = down ? InkHUD::Applet::NAV_DOWN : InkHUD::Applet::NAV_UP;
         if (!systemOwnsInput(h) && !(active && active->isInputSubscribed(want)))
             return; // nothing to move through here
-        down ? h->navDown() : h->navUp();
+        screenNav(h, down);
+    }
+
+    // InkHUD turns nav* by the screen rotation plus the joystick alignment, as for a joystick fixed to the panel.
+    // A turn of the knob means down / up on screen whatever the rotation (at 90 or 270 degrees it would become
+    // left / right, which flips through whole applets), so pick the call that lands on onNavDown / onNavUp.
+    static void screenNav(InkHUD::InkHUD *h, bool down)
+    {
+        const auto &s = h->persistence->settings;
+        switch ((s.rotation + s.joystick.alignment) % 4) {
+        case 1:
+            down ? h->navLeft() : h->navRight();
+            break;
+        case 2:
+            down ? h->navUp() : h->navDown();
+            break;
+        case 3:
+            down ? h->navRight() : h->navLeft();
+            break;
+        default:
+            down ? h->navDown() : h->navUp();
+            break;
+        }
     }
 
     bool systemOwnsInput(InkHUD::InkHUD *h)

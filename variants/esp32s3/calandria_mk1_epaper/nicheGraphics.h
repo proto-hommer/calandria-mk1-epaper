@@ -231,6 +231,9 @@ void setupNicheGraphics()
     buttons->setWiring(1, ENCODER_PIN_PRESS, true);
     buttons->setHandlerShortPress(1, [nav]() { nav->dispatch(Inputs::InputEvent::SELECT); });
     buttons->setHandlerLongPress(1, [nav]() { nav->dispatch(Inputs::InputEvent::SELECT, true); });
+#ifdef CALANDRIA_INPUT_LOG
+    buttons->setHandlerDown(1, []() { LOG_INFO("INPUT press down"); });
+#endif
     buttons->start();
 
     // Rotary encoder source: A/B quadrature -> UP/DOWN events.
