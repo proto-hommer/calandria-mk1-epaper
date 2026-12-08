@@ -10,7 +10,7 @@
 
 *[Leer en español](README.es.md)*
 
-[![Calandria](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=calandria&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest) (alpha) | Meshtastic 2.8.3 | *powered by Meshtastic®*
+[![Calandria](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=calandria&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest) (beta) | Meshtastic 2.8.3 | *powered by Meshtastic®*
 
 **New to this?** Start with [If you're new here](#if-youre-new-here): what LoRa is, what a mesh network
 is, what Meshtastic is, what the MK1 is and what you need to build it, and why it has its own version.
@@ -22,9 +22,9 @@ heading and status), conversations, signal measurement, compasses, a radar of ne
 
 > This is an unofficial community build, not supported by Meshtastic or Waveshare.
 >
-> **Alpha, under development.** Radio, display and encoder work and are used daily, but this is still a
-> prototype and parts are untested (mainly on battery). Once the **GPS module** and an integrated
-> **18650 battery with its TP4056 charger** are in, a **3D-printed enclosure** will be designed.
+> **Beta.** Radio, display and encoder work and are used daily, and the basics no longer change.
+> Some parts are still untested (mainly on battery). Next: the **GPS module**, an integrated **18650
+> battery with its TP4056 charger** and a **3D-printed enclosure**.
 > Companion app: [CalandriApp](https://github.com/proto-hommer/calandriapp).
 
 ## If you're new here
@@ -110,7 +110,7 @@ the knob.
 | **e-paper** | An "electronic ink" screen, like an e-reader's: readable in the sun, and it uses no power while it doesn't change. |
 | **InkHUD** | Meshtastic's interface for e-paper screens, which the MK1's is built on. |
 | **Encoder** | The knob: turn it to move, press it to choose. |
-| **Alpha** | A prototype under development: it works, but anything can change. |
+| **Beta** | Complete and used daily. It may still have bugs, but the basics no longer change. |
 
 ### The Calandria family and its versions
 
@@ -130,8 +130,8 @@ whether the MK1 is up to date. The app and the MK1 don't depend on each other, s
 number.
 
 Versions are **X.Y.Z**: **Z** goes up with fixes, **Y** with new features and **X** with a big change.
-The MK1 is at **0.x** because it is still **alpha**: it reaches 1.0 once it has GPS, a battery and an
-enclosure. To update it, use the Calandria Flasher. The details of each version are in
+The MK1 reached **1.0** when it left **alpha** for **beta**; GPS, battery and enclosure come in later
+versions. To update it, use the Calandria Flasher. The details of each version are in
 [Versions](#versions).
 
 ## Hardware
@@ -190,8 +190,9 @@ Internal pull-ups are used, so no resistors are needed. If turning goes the wron
 
 The Calandria has its own version number, separate from Meshtastic's. The firmware is built on
 **Meshtastic 2.8.3**, and that is what the node reports to the apps. The Calandria version
-follows semantic versioning: **0.x** while in alpha, a patch bump for fixes, a minor bump for new
-features, and 1.0.0 when it leaves alpha. Releases are tagged `calandria-X.Y.Z`.
+follows semantic versioning: a patch bump for fixes, a minor bump for new features and a major bump
+for a big change. It was **0.x** while in alpha; **1.0.0** marks the move to beta. Releases are
+tagged `calandria-X.Y.Z`.
 
 The first releases used another scheme. Their tags stay as they are:
 
@@ -207,6 +208,20 @@ The node shows its version in *ESTADO → Firmware*. With CalandriApp connected 
 reads "al día" (up to date), "hay X.Y.Z" when a newer release is out (the app tells it) or "de
 prueba" when the node runs something newer than the published release. The clock switches to the
 phone's timezone right away, with no reboot.
+
+### What's new in 1.0
+
+- **Beta:** the MK1 is no longer alpha. The basics no longer change from one version to the next.
+- **The encoder works with the screen rotated.** Before, with the screen at 90° or 270°, turning the
+  knob jumped from applet to applet (and chose nothing inside the menu). Now a turn always moves up
+  and down in what is on screen, whatever the rotation.
+- **Steadier turning:** a step counts only once the click completes, so encoder bounce no longer
+  adds steps or reverses them.
+- **PWR switches the MK1 on** after a shutdown from the menu with USB plugged in (before, it had to
+  be unplugged).
+- **New encoder wiring:** A goes to pad 2 (GPIO14) and the push button to pad 6 (GPIO15); see
+  [Rotary encoder](#rotary-encoder). An MK1 wired the old way (A on pad 6, button on pad 2) needs
+  its own build with `-D ENCODER_PIN_A=15 -D ENCODER_PIN_PRESS=14`.
 
 ### What's new in 0.10
 
@@ -333,7 +348,7 @@ until the firmware takes over. To power off, hold PWR for 3 seconds or use *ESTA
 Working and in daily use: radio, e-paper, InkHUD, the BOOT button, the rotary encoder, Inicio with
 its cards, and channel and direct messages (on the MK1 and in the connected app).
 
-Not yet tested on the board: WiFi, *Pedir datos*, *Trazar ruta* and the settings pages.
+Not yet tested on the board: WiFi, *Pedir datos* and the settings pages.
 
 Not yet fully verified:
 

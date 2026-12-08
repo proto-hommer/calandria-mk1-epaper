@@ -1,22 +1,21 @@
-<p align="center"><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/banner.png" alt="Calandria MK1: e-paper, LoRa, Meshtastic. Alpha, en desarrollo" width="100%"/></p>
+<p align="center"><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/banner.png" alt="Calandria MK1: e-paper, LoRa, Meshtastic. Beta" width="100%"/></p>
 
 **Un nodo Meshtastic de bolsillo con pantalla e-paper, armado con una placa Waveshare y un módulo LoRa
 de Seeed cableado a mano. Es el complemento de hardware de [CalandriApp](https://github.com/proto-hommer/calandriapp).**
 
-Versión [![Calandria](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=calandria&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest) (alpha) | Meshtastic 2.8.3 | [versiones](variants/esp32s3/calandria_mk1_epaper/README.es.md#versiones) | *powered by Meshtastic®* | *[English README](variants/esp32s3/calandria_mk1_epaper/README.md)*
+Versión [![Calandria](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=calandria&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest) (beta) | Meshtastic 2.8.3 | [versiones](variants/esp32s3/calandria_mk1_epaper/README.es.md#versiones) | *powered by Meshtastic®* | *[English README](variants/esp32s3/calandria_mk1_epaper/README.md)*
 
 [![Descargar firmware](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=descargar%20firmware&color=2ea44f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest)
-![Estado: alpha, en desarrollo](https://img.shields.io/badge/estado-alpha%2C%20en%20desarrollo-ff7a2f)
+![Estado: beta](https://img.shields.io/badge/estado-beta-ff7a2f)
 
 **¿Nuevo en esto?** Empezá por [Si recién llegás](#si-recien-llegas): qué es LoRa, qué es una red mesh,
 qué es Meshtastic, qué es el MK1 y qué te hace falta para armarlo, y por qué tiene su propia versión.
 
 > [!WARNING]
-> **Esto está en alpha, en pleno desarrollo.** La radio, la pantalla y el encoder andan y se usan todos
-> los días, pero todavía es un prototipo: va en la caja original de la placa, con la radio puenteada a
-> mano, y hay partes sin probar (sobre todo a batería). Cuando estén integrados el **módulo GPS** y la
-> **batería 18650 con su cargador TP4056**, se va a diseñar una **carcasa impresa en 3D** que lo aloje
-> todo. Puede cambiar cualquier cosa de una versión a otra.
+> **Esto está en beta.** La radio, la pantalla y el encoder andan y se usan todos los días, y lo básico
+> ya no cambia de una versión a otra. Todavía puede tener errores y hay partes sin probar (sobre todo a
+> batería). Lo que sigue: el **módulo GPS**, la **batería 18650 con su cargador TP4056** y una
+> **carcasa impresa en 3D** que lo aloje todo.
 
 <p align="center">
   <img src="variants/esp32s3/calandria_mk1_epaper/img/nodes.jpg" alt="Lista de nodos en el e-paper" width="45%"/>
@@ -109,7 +108,7 @@ Meshtastic con una variante propia para esta placa y una interfaz para manejarla
 | **e-paper** | Pantalla de "tinta electrónica", como la de un lector de libros: se lee al sol y no gasta mientras no cambia. |
 | **InkHUD** | La interfaz de Meshtastic para pantallas e-paper, sobre la que está hecha la del MK1. |
 | **Encoder** | La perilla: se gira para moverse y se aprieta para elegir. |
-| **Alpha** | Prototipo en desarrollo: anda, pero puede cambiar cualquier cosa. |
+| **Beta** | Anda completo y se usa a diario. Puede tener errores, pero lo básico ya no cambia. |
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-la-familia-calandria-y-sus-versiones.png" alt="La familia Calandria y sus versiones" height="26"/></p>
 
@@ -129,8 +128,8 @@ dos y te avisa si el MK1 está al día. La app y el MK1 no dependen uno del otro
 su número.
 
 Se numera **X.Y.Z**: **Z** sube con los arreglos, **Y** con funciones nuevas y **X** con un cambio
-grande. El MK1 va por la **0.x** porque todavía es **alpha**: llega a 1.0 cuando tenga GPS, batería y
-carcasa. Para actualizarlo, el Calandria Flasher. El detalle de cada versión está en
+grande. El MK1 pasó a la **1.0** cuando dejó de ser **alpha** y pasó a **beta**; el GPS, la batería y
+la carcasa llegan en versiones siguientes. Para actualizarlo, el Calandria Flasher. El detalle de cada versión está en
 [versiones](variants/esp32s3/calandria_mk1_epaper/README.es.md#versiones).
 
 * * *
@@ -166,7 +165,7 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/estado-del-proyecto.png" alt="Estado del proyecto" width="100%"/></p>
 
-**Alpha.** Se usa de verdad, pero es un prototipo en desarrollo.
+**Beta.** Se usa de verdad todos los días y lo básico ya no cambia, pero todavía puede tener errores.
 
 <p><img src="variants/esp32s3/calandria_mk1_epaper/img/readme/titulos/s-lo-que-anda.png" alt="Lo que anda" height="26"/></p>
 
@@ -174,8 +173,8 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 - Mensajes de canal y directos, responder, teclado en pantalla y aviso **"No entregado"** con el motivo
   cuando un mensaje vuelve con error. Los directos se ven igual en el MK1 y en la app conectada, los
   mande quien los mande, con "entregado".
-- El Inicio con las cuatro carátulas: conversaciones, lista de nodos con ficha y medición de señal
-  (traceroute), radar, brújulas, estado y ajustes.
+- El Inicio con las cuatro carátulas: conversaciones, lista de nodos con ficha y *Trazar ruta*
+  (traceroute con la calidad de cada salto), radar, brújulas, estado y ajustes.
 - La posición propia se recupera al reiniciar, sin esperar al celular.
 - Anuncio de identidad para CalandriApp.
 
@@ -183,8 +182,8 @@ También anda con la app oficial de Meshtastic, como cualquier nodo.
 
 - **A batería:** que el latch la mantenga prendida al soltar PWR, el apagado completo y el deep sleep.
 - La **lectura de batería**, que no está calibrada contra una medición real.
-- El **WiFi** con su salida de emergencia, **Pedir datos**, **Trazar ruta** y los **ajustes** de Estado.
-- **GPS:** el módulo todavía no está instalado.
+- El **WiFi** con su salida de emergencia, **Pedir datos** y los **ajustes** de Estado.
+- **GPS:** el firmware del MK1 todavía no lo usa.
 
 * * *
 

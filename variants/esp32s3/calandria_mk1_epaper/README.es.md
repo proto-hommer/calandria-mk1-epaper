@@ -17,9 +17,9 @@ rumbo y estado), conversaciones, medición de señal, brújulas, radar de nodos 
 
 > Es un build comunitario no oficial, sin soporte de Meshtastic ni de Waveshare.
 >
-> **Alpha, en desarrollo.** La radio, la pantalla y el encoder andan y se usan todos los días, pero
-> todavía es un prototipo y hay partes sin probar (sobre todo a batería). Cuando estén el **módulo GPS**
-> y la **batería 18650 integrada con su TP4056**, se va a diseñar una **carcasa impresa en 3D**.
+> **Beta.** La radio, la pantalla y el encoder andan y se usan todos los días, y lo básico ya no cambia.
+> Todavía hay partes sin probar (sobre todo a batería). Lo que sigue: el **módulo GPS**, la **batería
+> 18650 integrada con su TP4056** y una **carcasa impresa en 3D**.
 > App compañera: [CalandriApp](https://github.com/proto-hommer/calandriapp).
 
 ## Hardware
@@ -78,9 +78,9 @@ intercambiá `ENCODER_PIN_A` y `ENCODER_PIN_B` en `variant.h`.
 
 El Calandria tiene su propio número de versión, aparte del de Meshtastic. El firmware está hecho
 sobre **Meshtastic 2.8.3**, y eso es lo que el nodo les informa a las apps. La versión del
-Calandria es semántica: **0.x** mientras está en alpha, sube el último número con los arreglos y
-el del medio con funciones nuevas, y llega a 1.0.0 cuando deje de ser alpha. Los releases se
-etiquetan `calandria-X.Y.Z`.
+Calandria es semántica: sube el último número con los arreglos, el del medio con funciones nuevas y
+el primero con un cambio grande. Fue **0.x** mientras estuvo en alpha; la **1.0.0** marca el paso a
+beta. Los releases se etiquetan `calandria-X.Y.Z`.
 
 Los primeros releases usaban otro esquema. Sus tags quedan como están:
 
@@ -96,6 +96,19 @@ El nodo muestra su versión en *ESTADO → Firmware*. Con CalandriApp conectada 
 dice "al día", "hay X.Y.Z" cuando hay un release más nuevo (se lo dice la app) o "de prueba" si el
 nodo tiene una versión más nueva que la publicada. La hora pasa a la zona horaria del celular
 enseguida, sin reiniciar.
+
+### Lo nuevo de la 1.0
+
+- **Beta:** el MK1 deja de ser alpha. Lo básico ya no cambia de una versión a otra.
+- **El encoder anda con la pantalla rotada.** Antes, con la pantalla a 90° o 270°, girar la perilla
+  saltaba de pantalla en pantalla (y dentro del menú no elegía nada). Ahora el giro siempre sube y
+  baja en lo que está en pantalla, sea cual sea la rotación.
+- **Giro más firme:** cuenta un paso solo cuando el clic se completa, así el rebote del encoder no
+  suma pasos de más ni da vuelta la dirección.
+- **PWR prende el MK1** apagado desde el menú con el USB enchufado (antes había que desenchufarlo).
+- **Cableado nuevo del encoder:** A va al pad 2 (GPIO14) y el pulsador al pad 6 (GPIO15); ver
+  [Encoder rotativo](#encoder-rotativo). Un MK1 cableado como antes (A al pad 6, pulsador al pad 2)
+  necesita un build propio con `-D ENCODER_PIN_A=15 -D ENCODER_PIN_PRESS=14`.
 
 ### Lo nuevo de la 0.10
 
@@ -226,7 +239,7 @@ segundos o usá *ESTADO → Apagar*. Con el USB enchufado anda siempre.
 Funcionando y en uso diario: radio, e-paper, InkHUD, botón BOOT, encoder, el Inicio con las
 carátulas, y los mensajes de canal y directos (en el MK1 y en la app conectada).
 
-Sin probar en la placa todavía: el WiFi, *Pedir datos*, *Trazar ruta* y los ajustes.
+Sin probar en la placa todavía: el WiFi, *Pedir datos* y los ajustes.
 
 Sin verificar del todo:
 
