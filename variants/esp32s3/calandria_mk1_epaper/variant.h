@@ -78,5 +78,8 @@
 // Battery power latch (CLAUDE.md section 4). HIGH keeps VBAT connected to VSYS after PWR is
 // released; LOW is a real power-off. Driven + hold-latched in variant.cpp.
 #define BAT_CONTROL_PIN 17
-// PWR button, active LOW (10K pull-up to 3V3). Read only, not used yet.
+// PWR button, active LOW (10K pull-up to 3V3). Hold it to shut down (variant.cpp).
 #define BAT_KEY_PIN 18
+// Shut down on USB the board stays powered and only deep-sleeps (the latch release cuts nothing): PWR, not
+// BOOT, wakes it, as on battery where PWR is what powers it up. GPIO18 is an RTC pad, so ext1 can arm it.
+#define DEEP_SLEEP_WAKE_PIN BAT_KEY_PIN
