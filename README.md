@@ -24,6 +24,18 @@ qué es Meshtastic, qué es el MK1 y qué te hace falta para armarlo, y por qué
 </p>
 <p align="center"><i>Izquierda: la lista de nodos (42 conocidos, 9 activos). Derecha: el radar apuntando a un nodo a 2 km. A la derecha de la caja, el encoder.</i></p>
 
+<p align="center">
+  <img src="variants/esp32s3/calandria_mk1_epaper/img/perfboard-frente.jpg" alt="El MK1 rearmado en placa perforada: e-paper con la pantalla de inicio y el GPS abajo" width="32%"/>
+  <img src="variants/esp32s3/calandria_mk1_epaper/img/perfboard-dorso.jpg" alt="Dorso: la antena cerámica del GPS" width="32%"/>
+  <img src="variants/esp32s3/calandria_mk1_epaper/img/perfboard-perilla.jpg" alt="Canto superior: el conector de antena LoRa y la perilla" width="32%"/>
+</p>
+<p align="center">
+  <img src="variants/esp32s3/calandria_mk1_epaper/img/perfboard-usb.jpg" alt="Costado: el USB-C, la batería y el cableado entre las dos placas" width="32%"/>
+  <img src="variants/esp32s3/calandria_mk1_epaper/img/perfboard-costado.jpg" alt="Otro costado, con el cableado entre placas" width="32%"/>
+  <img src="variants/esp32s3/calandria_mk1_epaper/img/perfboard-cables.jpg" alt="Canto inferior: el cableado entre las dos placas perforadas" width="32%"/>
+</p>
+<p align="center"><i>El MK1 rearmado en dos placas perforadas: e-paper, perilla, GPS NEO-6M con su antena cerámica en el dorso y batería adentro.</i></p>
+
 * * *
 
 <a id="si-recien-llegas"></a>
