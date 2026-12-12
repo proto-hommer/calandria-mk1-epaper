@@ -17,6 +17,9 @@ qué es Meshtastic, qué es el MK1 y qué te hace falta para armarlo, y por qué
 > batería). Lo que sigue: la **batería 18650 con su cargador TP4056** y una **carcasa impresa en 3D**
 > que lo aloje todo.
 
+<p align="center"><img src="variants/esp32s3/calandria_mk1_epaper/img/mk1-mk2.jpg" alt="El MK1 epaper y el MK2 juntos, con sus antenas y el GPS" width="60%"/></p>
+<p align="center"><i>El MK1 epaper (derecha) junto a su hermano, el <a href="https://github.com/proto-hommer/calandria-mk2">MK2</a>.</i></p>
+
 <p align="center">
   <img src="variants/esp32s3/calandria_mk1_epaper/img/nodes.jpg" alt="Lista de nodos en el e-paper" width="45%"/>
   &nbsp;
@@ -130,6 +133,7 @@ Calandria son varios proyectos que se usan juntos, pero cada uno anda solo y va 
 |---|---|---|
 | [**CalandriApp**](https://github.com/proto-hommer/calandriapp) | La app Android. Anda con **cualquier** nodo Meshtastic con Bluetooth. | [![app](https://img.shields.io/github/v/release/proto-hommer/calandriapp?label=&color=2ea44f)](https://github.com/proto-hommer/calandriapp/releases/latest) |
 | **Calandria MK1 epaper** (este repo) | Un nodo de bolsillo con pantalla e-paper, hecho a mano, y su firmware. | [![mk1](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest) |
+| [**Calandria MK2**](https://github.com/proto-hommer/calandria-mk2) | Un nodo de mano con pantalla OLED, GPS y perilla, a batería 18650. | [![mk2](https://img.shields.io/github/v/release/proto-hommer/calandria-mk2?include_prereleases&label=&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk2/releases) |
 | [**Calandria Flasher**](https://github.com/proto-hommer/calandria-flasher) | Una página web para instalarle el firmware al MK1 por USB, desde Chrome o Edge. | [abrir](https://proto-hommer.github.io/calandria-flasher/) |
 | [**calandria-datos**](https://github.com/proto-hommer/calandria-datos) | Los datos de monte y ciudad que usa la app para calcular el alcance. | — |
 

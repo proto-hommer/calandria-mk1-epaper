@@ -22,6 +22,9 @@ rumbo y estado), conversaciones, medición de señal, brújulas, radar de nodos 
 > con su TP4056** y una **carcasa impresa en 3D**.
 > App compañera: [CalandriApp](https://github.com/proto-hommer/calandriapp).
 
+<p align="center"><img src="img/mk1-mk2.jpg" alt="El MK1 epaper y el MK2 juntos, con sus antenas y el GPS" width="60%"/></p>
+<p align="center"><i>El MK1 epaper (derecha) junto a su hermano, el <a href="https://github.com/proto-hommer/calandria-mk2">MK2</a>.</i></p>
+
 ## Hardware
 
 | Pieza | Notas |

@@ -27,6 +27,9 @@ heading and status), conversations, signal measurement, compasses, a radar of ne
 > TP4056 charger** and a **3D-printed enclosure**.
 > Companion app: [CalandriApp](https://github.com/proto-hommer/calandriapp).
 
+<p align="center"><img src="img/mk1-mk2.jpg" alt="The MK1 epaper and the MK2 together, with their antennas and the GPS" width="60%"/></p>
+<p align="center"><i>The MK1 epaper (right) next to its sibling, the <a href="https://github.com/proto-hommer/calandria-mk2">MK2</a>.</i></p>
+
 ## If you're new here
 
 If you have never heard of LoRa or Meshtastic, start here: in five minutes you will know what all this
@@ -120,6 +123,7 @@ Calandria is a few projects used together, but each one works on its own and mov
 |---|---|---|
 | [**CalandriApp**](https://github.com/proto-hommer/calandriapp) | The Android app. Works with **any** Meshtastic node with Bluetooth. | [![app](https://img.shields.io/github/v/release/proto-hommer/calandriapp?label=&color=2ea44f)](https://github.com/proto-hommer/calandriapp/releases/latest) |
 | **Calandria MK1 epaper** (this repository) | A handmade pocket node with an e-paper screen, and its firmware. | [![mk1](https://img.shields.io/github/v/release/proto-hommer/calandria-mk1-epaper?label=&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk1-epaper/releases/latest) |
+| [**Calandria MK2**](https://github.com/proto-hommer/calandria-mk2) | A handheld node with an OLED screen, GPS and a knob, on an 18650 battery. | [![mk2](https://img.shields.io/github/v/release/proto-hommer/calandria-mk2?include_prereleases&label=&color=ff7a2f)](https://github.com/proto-hommer/calandria-mk2/releases) |
 | [**Calandria Flasher**](https://github.com/proto-hommer/calandria-flasher) | A web page that installs the MK1's firmware over USB, from Chrome or Edge. | [open](https://proto-hommer.github.io/calandria-flasher/) |
 | [**calandria-datos**](https://github.com/proto-hommer/calandria-datos) | The terrain and city data the app uses to estimate range. | — |
 
